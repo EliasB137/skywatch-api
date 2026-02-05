@@ -1,6 +1,10 @@
 spring:
   application:
     name: skywatch-api
+  flyway:
+    enabled: true
+    validate-on-migrate: true
+    clean-disabled: true
 
   threads:
     virtual:
