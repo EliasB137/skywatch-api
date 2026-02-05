@@ -1,0 +1,36 @@
+# === Build outputs ===
+target/
+out/
+*.class
+
+# === Logs ===
+logs/
+*.log
+
+# === Maven wrappers (keep the wrapper scripts, ignore the jars if you prefer not to vendor them) ===
+.mvn/wrapper/maven-wrapper.jar
+
+# === IDEs ===
+# IntelliJ
+.idea/
+*.iml
+
+# Eclipse
+.classpath
+.project
+.settings/
+
+# VS Code
+.vscode/
+
+# === OS junk ===
+.DS_Store
+Thumbs.db
+
+# === Secrets / env files ===
+.env
+.env.*
+!.env.example
+
+# === Docker local data (if you ever bind-mount a local folder) ===
+docker-data/
