@@ -6,9 +6,8 @@ services:
       POSTGRES_DB: skywatch
       POSTGRES_USER: skywatch
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eliasbadaan}
-
     ports:
-      - "5433:5432"
+      - "5433:5432"   # host:container (host tools use 5433)
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -30,6 +29,22 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: skywatch-api
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eliasbadaan}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:
