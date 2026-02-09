@@ -1,0 +1,32 @@
+package org.skywatch.skywatchapi.routes;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+public interface RouteRepository extends JpaRepository<Route, UUID> {
+
+    // spring will auto generate the query based on the name see bellow
+    Optional<Route> findByOriginAndDestinationAndCabinClassAndCurrency(
+            String origin, String destination, String cabinClass, String currency
+    );
+}
+
+// Optional is used as a protective safety method which prevents a NULLPOINTEREXEPTION
+// so instead of checking if(route==null) we can use more cleaner code like
+// routeRepo.findBy().orElseThrow()
+
+// sql query
+//SELECT * FROM routes
+//WHERE origin = ?
+//AND destination = ?
+//AND cabin_class = ?
+//AND currency = ?;
+
+// findBy = SELECT
+// Origin = it looks at the Route entity find the field named origin and adds WHERE = origin =?
+// And = adds the SQL AND operator
+// destination = it finds the field destination and adds destination = ? to the query
+
+
