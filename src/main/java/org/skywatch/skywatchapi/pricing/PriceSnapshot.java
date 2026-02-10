@@ -33,15 +33,28 @@ public class PriceSnapshot {
     @Column(columnDefinition = "jsonb")
     private String raw;
 
-    public static PriceSnapshot of(java.util.UUID routeId, String provider, BigDecimal priceAmount, Instant observedAt, String raw) {
-        PriceSnapshot r = new PriceSnapshot();
-        r.routeId = routeId;
-        r.provider = provider;
-        r.priceAmount = priceAmount;
-        r.observedAt = observedAt;
-        r.raw = raw;
-        return r;
+    @Column(nullable = false, length = 3)
+    private String currency;
+
+
+    public static PriceSnapshot of(
+            java.util.UUID routeId,
+            String provider,
+            BigDecimal priceAmount,
+            String currency,
+            Instant observedAt,
+            String raw
+    ) {
+        PriceSnapshot s = new PriceSnapshot();
+        s.routeId = routeId;
+        s.provider = provider;
+        s.priceAmount = priceAmount;
+        s.currency = currency;
+        s.observedAt = observedAt;
+        s.raw = raw;
+        return s;
     }
+
 
 }
 
