@@ -1,0 +1,24 @@
+package org.skywatch.skywatchapi.routes.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+public record CreateRouteRequest(
+        @NotBlank @Size(min = 3, max = 3) String origin,
+        @NotBlank @Size(min = 3, max = 3) String destination,
+        @NotBlank String cabinClass,
+        @NotBlank @Size(min = 3, max = 3) String currency
+) {}
+
+/**
+ * A 'record' is a special type of Java class used for "Data Carriers."
+ * * 1. It is IMMUTABLE: Once created, the data cannot be changed (no setters).
+ * 2. NO BOILERPLATE: Java automatically creates the constructor,
+ * equals(), hashCode(), and toString() methods for you.
+ * 3. NO 'GET' PREFIX: To get the origin, you call .origin() instead of .getOrigin().
+ */
+
+// this is where the user interacts with the controller
+// spring does all the checks with the annotations seen above
+// so the dto is concerned with validation and presentation
