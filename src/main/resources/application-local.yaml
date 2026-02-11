@@ -34,3 +34,9 @@ management:
     health:
       show-details: always
 
+skywatch:
+  polling:
+    fixed-delay-ms: 60000
+  cache:
+    latest-price-ttl-seconds: 300
+

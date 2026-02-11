@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -30,7 +32,8 @@ public class PriceSnapshot {
     @Column(name = "observed_at", nullable = false)
     private Instant observedAt;
 
-    @Column(columnDefinition = "jsonb")
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "raw", columnDefinition = "jsonb")
     private String raw;
 
     @Column(nullable = false, length = 3)
@@ -59,3 +62,6 @@ public class PriceSnapshot {
 }
 
 // not mapping many to one just yet in order to avoid pitfalls
+// json vs jsonb json stares data as exact text which is slow to search jsonb stores it in a birnary format wich is super fast to search and index
+//// the java code treats raw like a string not as a jsonb
+//@jdbctypecode tells spring boot that this is json data
