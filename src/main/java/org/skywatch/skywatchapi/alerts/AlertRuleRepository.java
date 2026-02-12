@@ -7,3 +7,7 @@ import java.util.UUID;
 public interface AlertRuleRepository extends JpaRepository<AlertRule, UUID> {
     List<AlertRule> findByRouteIdAndActiveTrue(UUID routeId);
 }
+
+// alert_rules table has two different types of ids
+// id the primary key which is unique to every single row
+// route_id which is the foeign key

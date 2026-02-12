@@ -1,5 +1,6 @@
 package org.skywatch.skywatchapi.pricing;
 
+import org.skywatch.skywatchapi.alerts.AlertEngine;
 import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.pricing.provider.PriceProvider;
 import org.skywatch.skywatchapi.routes.Route;
@@ -20,6 +21,7 @@ public class PricingPoller {
     private final PriceSnapshotRepository snapshotRepo;
     private final PriceProvider provider;
     private final LatestPriceCache cache;
+    private final AlertEngine alertEngine;
 
     private final Duration ttl;
     private final ExecutorService vexec = Executors.newVirtualThreadPerTaskExecutor();
@@ -29,12 +31,14 @@ public class PricingPoller {
             PriceSnapshotRepository snapshotRepo,
             PriceProvider provider,
             LatestPriceCache cache,
+            AlertEngine alertEngine,
             @Value("${skywatch.cache.latest-price-ttl-seconds:300}") long ttlSeconds
     ) {
         this.routeRepo = routeRepo;
         this.snapshotRepo = snapshotRepo;
         this.provider = provider;
         this.cache = cache;
+        this.alertEngine = alertEngine;
         this.ttl = Duration.ofSeconds(ttlSeconds);
     }
 
@@ -60,7 +64,7 @@ public class PricingPoller {
         );
 
         snapshotRepo.save(s);
-
+        alertEngine.evaluate(s);
         String json = "{\"routeId\":\"" + r.getId() + "\",\"amount\":\"" + q.amount() + "\",\"currency\":\"" + q.currency() + "\",\"observedAt\":\"" + q.observedAt() + "\"}";
         cache.put(r.getId(), json, ttl);
     }
