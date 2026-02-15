@@ -38,6 +38,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: docker
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      WEBHOOK_URL: ${WEBHOOK_URL}
     ports:
       - "8080:8080"
     depends_on:
@@ -45,6 +46,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
 
 volumes:
   pgdata:
