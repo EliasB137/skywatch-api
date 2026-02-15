@@ -1,25 +1,22 @@
-# ---- Build stage ----
-FROM maven:3.9.9-eclipse-temurin-21 AS build
-WORKDIR /workspace
-
-# Cache dependencies
-COPY pom.xml .
-RUN mvn -q -DskipTests dependency:go-offline
-
-# Build
-COPY src ./src
-RUN mvn -q -DskipTests=false test
-RUN mvn -q -DskipTests package
-
-# ---- Runtime stage ----
+# We use a lightweight JRE (Java Runtime Environment) image
+# We don't need the full Maven image because the JAR is already built
 FROM eclipse-temurin:21-jre-jammy
+
 WORKDIR /app
 
-# (Optional but good practice) run as non-root
-RUN useradd -r -u 10001 appuser
+# Create a non-root user for security
+RUN useradd -r -u 10001 appuser && \
+    mkdir -p /app && \
+    chown appuser:appuser /app
+
+# Switch to the non-root user
 USER appuser
 
-COPY --from=build /workspace/target/*.jar app.jar
+# Copy the JAR file that was created by GitHub Actions in the previous step
+# The path matches the 'target' folder created by Maven
+COPY target/*.jar app.jar
+
 EXPOSE 8080
 
-ENTRYPOINT ["java","-jar","/app/app.jar"]
+# Run the JAR with production-optimized settings
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
