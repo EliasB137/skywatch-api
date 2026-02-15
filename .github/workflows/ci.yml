@@ -12,6 +12,33 @@ permissions:
 jobs:
   build-test:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: skywatch
+          # Use secret for the DB initialization
+          POSTGRES_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          POSTGRES_DB: skywatch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,6 +52,14 @@ jobs:
 
       - name: Build + Test
         run: mvn -q -DskipTests=false test
+        env:
+          # Injecting secrets into the Spring Boot environment
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/skywatch
+          SPRING_DATASOURCE_USERNAME: skywatch
+          SPRING_DATASOURCE_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          SPRING_DATA_REDIS_HOST: localhost
+          SPRING_DATA_REDIS_PORT: 6379
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
 
   docker-image:
     runs-on: ubuntu-latest
