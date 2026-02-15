@@ -8,6 +8,7 @@ RUN mvn -q -DskipTests dependency:go-offline
 
 # Build
 COPY src ./src
+RUN mvn -q -DskipTests=false test
 RUN mvn -q -DskipTests package
 
 # ---- Runtime stage ----
