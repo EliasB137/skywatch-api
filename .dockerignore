@@ -6,3 +6,7 @@ target/
 .DS_Store
 logs/
 .env
+docker-compose.yml
+*.log
+.github
+.git
