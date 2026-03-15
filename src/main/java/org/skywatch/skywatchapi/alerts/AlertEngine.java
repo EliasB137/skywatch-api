@@ -1,12 +1,10 @@
 package org.skywatch.skywatchapi.alerts;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.skywatch.skywatchapi.notifications.OutboxWriter;
 import org.skywatch.skywatchapi.pricing.PriceSnapshot;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.time.Instant;
