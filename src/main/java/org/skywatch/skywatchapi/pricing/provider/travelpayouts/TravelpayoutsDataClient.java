@@ -1,7 +1,6 @@
 package org.skywatch.skywatchapi.pricing.provider.travelpayouts;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -9,8 +8,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.time.Instant;
@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Objects;
 
 @Component
+@ConditionalOnProperty(prefix = "skywatch.pricing.providers.travelpayouts", name = "enabled", havingValue = "true")
 public class TravelpayoutsDataClient {
 
     private static final String PROVIDER_NAME = "travelpayouts";
@@ -126,7 +127,9 @@ public class TravelpayoutsDataClient {
         try {
             JsonNode root = objectMapper.readTree(rawJson);
             return TravelpayoutsPricesForDatesResponse.from(root);
-        } catch (IOException ex) {
+        } catch (TravelpayoutsResponseException ex) {
+            throw ex;
+        } catch (Exception ex) {
             throw new TravelpayoutsResponseException("Failed to parse Travelpayouts response", ex);
         }
     }

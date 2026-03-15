@@ -1,6 +1,6 @@
 package org.skywatch.skywatchapi.pricing.provider.travelpayouts;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
 import java.time.Instant;
