@@ -40,6 +40,7 @@ skywatch:
   cache:
     latest-price-ttl-seconds: 300
   pricing:
+    departure-month-offset: ${SKYWATCH_PRICING_DEPARTURE_MONTH_OFFSET:1}
     providers:
       travelpayouts:
         enabled: ${TRAVELPAYOUTS_ENABLED:false}

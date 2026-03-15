@@ -1,5 +1,7 @@
 package org.skywatch.skywatchapi.pricing;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.skywatch.skywatchapi.alerts.AlertEngine;
 import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.pricing.provider.PriceProvider;
@@ -10,6 +12,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -17,13 +21,15 @@ import java.util.concurrent.Executors;
 @Component
 public class PricingPoller {
 
+    private static final Logger log = LoggerFactory.getLogger(PricingPoller.class);
+
     private final RouteRepository routeRepo;
     private final PriceSnapshotRepository snapshotRepo;
     private final PriceProvider provider;
     private final LatestPriceCache cache;
     private final AlertEngine alertEngine;
-
     private final Duration ttl;
+    private final int departureMonthOffset;
     private final ExecutorService vexec = Executors.newVirtualThreadPerTaskExecutor();
 
     public PricingPoller(
@@ -32,7 +38,8 @@ public class PricingPoller {
             PriceProvider provider,
             LatestPriceCache cache,
             AlertEngine alertEngine,
-            @Value("${skywatch.cache.latest-price-ttl-seconds:300}") long ttlSeconds
+            @Value("${skywatch.cache.latest-price-ttl-seconds:300}") long ttlSeconds,
+            @Value("${skywatch.pricing.departure-month-offset:1}") int departureMonthOffset
     ) {
         this.routeRepo = routeRepo;
         this.snapshotRepo = snapshotRepo;
@@ -40,32 +47,60 @@ public class PricingPoller {
         this.cache = cache;
         this.alertEngine = alertEngine;
         this.ttl = Duration.ofSeconds(ttlSeconds);
+        this.departureMonthOffset = departureMonthOffset;
     }
 
     @Scheduled(fixedDelayString = "${skywatch.polling.fixed-delay-ms:60000}")
     public void poll() {
         List<Route> routes = routeRepo.findAll().stream().filter(Route::isActive).toList();
 
-        for (Route r : routes) {
-            vexec.submit(() -> pollOne(r));
+        for (Route route : routes) {
+            vexec.submit(() -> pollRoute(route));
         }
     }
 
-    private void pollOne(Route r) {
-        var q = provider.quote(r.getId(), r.getOrigin(), r.getDestination(), r.getCabinClass(), r.getCurrency());
-
-        PriceSnapshot s = PriceSnapshot.of(
-                r.getId(),
-                provider.name(),
-                q.amount(),
-                q.currency(),
-                q.observedAt(),
-                q.raw()
+    void pollRoute(Route route) {
+        PriceProvider.PriceRequest request = new PriceProvider.PriceRequest(
+                route.getId(),
+                route.getOrigin(),
+                route.getDestination(),
+                route.getCabinClass(),
+                route.getCurrency(),
+                resolveDepartureMonth()
         );
 
-        snapshotRepo.save(s);
-        alertEngine.evaluate(s);
-        String json = "{\"routeId\":\"" + r.getId() + "\",\"amount\":\"" + q.amount() + "\",\"currency\":\"" + q.currency() + "\",\"observedAt\":\"" + q.observedAt() + "\"}";
-        cache.put(r.getId(), json, ttl);
+        PriceProvider.MarketSnapshot marketSnapshot = provider.fetchMarketSnapshot(request);
+        if (marketSnapshot.bestKnownFare() == null) {
+            log.info(
+                    "No market fares available for routeId={} provider={} month={}",
+                    route.getId(),
+                    provider.name(),
+                    marketSnapshot.departureMonth()
+            );
+            return;
+        }
+
+        PriceSnapshot snapshot = PriceSnapshot.of(
+                route.getId(),
+                provider.name(),
+                marketSnapshot.bestKnownFare(),
+                marketSnapshot.currency(),
+                marketSnapshot.observedAt(),
+                marketSnapshot.rawJson()
+        );
+
+        snapshotRepo.save(snapshot);
+        alertEngine.evaluate(snapshot);
+
+        String json = "{\"routeId\":\"" + route.getId()
+                + "\",\"amount\":\"" + marketSnapshot.bestKnownFare()
+                + "\",\"currency\":\"" + marketSnapshot.currency()
+                + "\",\"observedAt\":\"" + marketSnapshot.observedAt()
+                + "\"}";
+        cache.put(route.getId(), json, ttl);
+    }
+
+    private YearMonth resolveDepartureMonth() {
+        return YearMonth.now(ZoneOffset.UTC).plusMonths(departureMonthOffset);
     }
 }
