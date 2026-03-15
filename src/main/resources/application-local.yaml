@@ -39,6 +39,18 @@ skywatch:
     fixed-delay-ms: 60000
   cache:
     latest-price-ttl-seconds: 300
+  pricing:
+    providers:
+      travelpayouts:
+        enabled: ${TRAVELPAYOUTS_ENABLED:false}
+        token: ${TRAVELPAYOUTS_API_TOKEN:}
+        base-url: ${TRAVELPAYOUTS_BASE_URL:https://api.travelpayouts.com}
+        market: ${TRAVELPAYOUTS_MARKET:}
+        connect-timeout: ${TRAVELPAYOUTS_CONNECT_TIMEOUT:5s}
+        read-timeout: ${TRAVELPAYOUTS_READ_TIMEOUT:15s}
+        max-attempts: ${TRAVELPAYOUTS_MAX_ATTEMPTS:3}
+        base-backoff: ${TRAVELPAYOUTS_BASE_BACKOFF:2s}
+        gzip-enabled: ${TRAVELPAYOUTS_GZIP_ENABLED:true}
   notifications:
     webhook-url: ${WEBHOOK_URL:}
     batch-size: 20
