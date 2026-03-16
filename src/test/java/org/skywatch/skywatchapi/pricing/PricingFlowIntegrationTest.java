@@ -12,6 +12,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.time.YearMonth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,7 +40,7 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
 
     @Test
     void pollRoutePersistsSnapshotCachesLatestPriceAndQueuesNotification() throws Exception {
-        Route route = routeRepository.save(Route.create("TLV", "LON", "ECONOMY", "USD"));
+        Route route = routeRepository.save(Route.create("TLV", "LON", "ECONOMY", "USD", YearMonth.of(2026, 4)));
         AlertRule rule = alertRuleRepository.save(AlertRule.create(route.getId(), new BigDecimal("210.00"), "USD", 30));
 
         pricingPoller.pollRoute(route);
@@ -56,9 +57,11 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
         assertThat(rawJson.path("cached").asBoolean()).isFalse();
 
         String cachedJson = latestPriceCache.get(route.getId());
-        assertThat(cachedJson).contains(route.getId().toString());
-        assertThat(cachedJson).contains("\"amount\":\"199.99\"");
-        assertThat(cachedJson).contains("\"currency\":\"USD\"");
+        JsonNode cachedNode = JSON_MAPPER.readTree(cachedJson);
+        assertThat(cachedNode.path("routeId").asText()).isEqualTo(route.getId().toString());
+        assertThat(cachedNode.path("departureMonth").asText()).isEqualTo("2026-04");
+        assertThat(cachedNode.path("bestKnownFare").decimalValue()).isEqualByComparingTo("199.99");
+        assertThat(cachedNode.path("currency").asText()).isEqualTo("USD");
 
         var event = alertEventRepository.findByRuleIdAndSnapshotId(rule.getId(), snapshot.getId())
                 .orElseThrow();

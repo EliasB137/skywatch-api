@@ -8,7 +8,8 @@ public record CreateRouteRequest(
         @NotBlank @Size(min = 3, max = 3) String origin,
         @NotBlank @Size(min = 3, max = 3) String destination,
         @NotBlank String cabinClass,
-        @NotBlank @Size(min = 3, max = 3) String currency
+        @NotBlank @Size(min = 3, max = 3) String currency,
+        @Pattern(regexp = "^\\d{4}-(0[1-9]|1[0-2])$", message = "departureMonth must use YYYY-MM") String departureMonth
 ) {}
 
 /**
