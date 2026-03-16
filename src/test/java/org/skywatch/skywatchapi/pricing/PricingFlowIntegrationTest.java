@@ -8,12 +8,16 @@ import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.routes.Route;
 import org.skywatch.skywatchapi.routes.RouteRepository;
 import org.skywatch.skywatchapi.support.IntegrationTestSupport;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PricingFlowIntegrationTest extends IntegrationTestSupport {
+
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     @org.springframework.beans.factory.annotation.Autowired
     private PricingPoller pricingPoller;
@@ -34,7 +38,7 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
     private LatestPriceCache latestPriceCache;
 
     @Test
-    void pollRoutePersistsSnapshotCachesLatestPriceAndQueuesNotification() {
+    void pollRoutePersistsSnapshotCachesLatestPriceAndQueuesNotification() throws Exception {
         Route route = routeRepository.save(Route.create("TLV", "LON", "ECONOMY", "USD"));
         AlertRule rule = alertRuleRepository.save(AlertRule.create(route.getId(), new BigDecimal("210.00"), "USD", 30));
 
@@ -46,7 +50,10 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
         assertThat(snapshot.getProvider()).isEqualTo("integration-test-provider");
         assertThat(snapshot.getPriceAmount()).isEqualByComparingTo("199.99");
         assertThat(snapshot.getCurrency()).isEqualTo("USD");
-        assertThat(snapshot.getRaw()).isEqualTo("{\"provider\":\"integration-test-provider\",\"cached\":false}");
+
+        JsonNode rawJson = JSON_MAPPER.readTree(snapshot.getRaw());
+        assertThat(rawJson.path("provider").asText()).isEqualTo("integration-test-provider");
+        assertThat(rawJson.path("cached").asBoolean()).isFalse();
 
         String cachedJson = latestPriceCache.get(route.getId());
         assertThat(cachedJson).contains(route.getId().toString());
