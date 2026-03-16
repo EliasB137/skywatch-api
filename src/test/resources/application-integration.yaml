@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: skywatch-api
+  flyway:
+    enabled: true
+    validate-on-migrate: true
+    clean-disabled: true
+  threads:
+    virtual:
+      enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: none
+  task:
+    scheduling:
+      enabled: false
+
+skywatch:
+  polling:
+    fixed-delay-ms: 60000
+  cache:
+    latest-price-ttl-seconds: 300
+  pricing:
+    departure-month-offset: 1
+    providers:
+      travelpayouts:
+        enabled: false
+  notifications:
+    webhook-url: http://localhost:65535/webhook
+    batch-size: 20
+    max-attempts: 8
+    base-backoff-seconds: 5
