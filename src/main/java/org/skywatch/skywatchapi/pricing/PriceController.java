@@ -20,17 +20,20 @@ public class PriceController {
     private final LatestPriceCache cache;
     private final RouteRepository routeRepo;
     private final PriceResponseFactory responses;
+    private final PricingPoller pricingPoller;
 
     public PriceController(
             PriceSnapshotRepository repo,
             LatestPriceCache cache,
             RouteRepository routeRepo,
-            PriceResponseFactory responses
+            PriceResponseFactory responses,
+            PricingPoller pricingPoller
     ) {
         this.repo = repo;
         this.cache = cache;
         this.routeRepo = routeRepo;
         this.responses = responses;
+        this.pricingPoller = pricingPoller;
     }
 
     @GetMapping("/latest")
@@ -47,6 +50,13 @@ public class PriceController {
         return repo.findTopByRouteIdOrderByObservedAtDesc(routeId)
                 .map(snapshot -> responses.fromSnapshot(route, snapshot))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No price snapshots found for route"));
+    }
+
+    @PostMapping("/poll")
+    public LatestPriceResponse pollNow(@PathVariable UUID routeId) {
+        Route route = loadRoute(routeId);
+        pricingPoller.pollRoute(route);
+        return latest(routeId);
     }
 
     @GetMapping

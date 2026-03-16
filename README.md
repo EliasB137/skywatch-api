@@ -88,6 +88,12 @@ Create route request:
 
 `departureMonth` is optional. If you omit it, the API defaults to the configured month offset.
 
+If you want an immediate first snapshot after creating a route, call:
+
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8080/routes/<route-id>/prices/poll" -Method Post
+```
+
 ### Alerts
 
 - `POST /routes/{routeId}/alerts`
@@ -106,6 +112,7 @@ Create alert request:
 ### Prices
 
 - `GET /routes/{routeId}/prices/latest`
+- `POST /routes/{routeId}/prices/poll`
 - `GET /routes/{routeId}/prices?limit=50`
 - `GET /routes/{routeId}/prices?limit=10&includeRaw=true`
 
@@ -252,6 +259,12 @@ The poller runs every 6 hours by default. For local experimentation, you can tem
 $env:SKYWATCH_POLLING_FIXED_DELAY_MS = "60000"
 ```
 
+If you do not want to wait, trigger a manual poll:
+
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8080/routes/$($route.id)/prices/poll" -Method Post
+```
+
 ### 5. Check the latest price
 
 ```powershell
@@ -384,7 +397,6 @@ The project is behaving correctly when all of the following are true:
 ## Current Limitations
 
 - the app still uses scheduled polling as its core architecture
-- there is no manual poll endpoint
 - Travelpayouts is integrated but not the default mode
 - the API stores and exposes monitored fare snapshots, not booking-ready live search sessions
 
