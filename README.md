@@ -81,9 +81,12 @@ Create route request:
   "origin": "TLV",
   "destination": "LON",
   "cabinClass": "ECONOMY",
-  "currency": "USD"
+  "currency": "USD",
+  "departureMonth": "2026-04"
 }
 ```
+
+`departureMonth` is optional. If you omit it, the API defaults to the configured month offset.
 
 ### Alerts
 
@@ -104,6 +107,16 @@ Create alert request:
 
 - `GET /routes/{routeId}/prices/latest`
 - `GET /routes/{routeId}/prices?limit=50`
+- `GET /routes/{routeId}/prices?limit=10&includeRaw=true`
+
+`/prices/latest` returns a compact monitoring summary.
+
+`/prices` returns readable history entries with:
+
+- the monitored departure month
+- the best known fare seen at that poll
+- the top provider offers for that poll
+- optional raw provider JSON only when `includeRaw=true`
 
 ## Run Modes
 
@@ -233,7 +246,11 @@ Invoke-RestMethod `
 
 ### 4. Wait for the poller
 
-The poller runs every 60 seconds by default.
+The poller runs every 6 hours by default. For local experimentation, you can temporarily shorten it with:
+
+```powershell
+$env:SKYWATCH_POLLING_FIXED_DELAY_MS = "60000"
+```
 
 ### 5. Check the latest price
 
@@ -241,10 +258,51 @@ The poller runs every 60 seconds by default.
 Invoke-RestMethod "http://localhost:8080/routes/$($route.id)/prices/latest"
 ```
 
+Example shape:
+
+```json
+{
+  "routeId": "....",
+  "monitoredDepartureMonth": "2026-04",
+  "provider": "travelpayouts",
+  "bestKnownFare": 106,
+  "currency": "USD",
+  "observedAt": "2026-03-16T15:24:28Z"
+}
+```
+
 ### 6. Check historical snapshots
 
 ```powershell
 Invoke-RestMethod "http://localhost:8080/routes/$($route.id)/prices?limit=10"
+```
+
+Example shape:
+
+```json
+[
+  {
+    "snapshotId": 71,
+    "routeId": "....",
+    "monitoredDepartureMonth": "2026-04",
+    "provider": "travelpayouts",
+    "bestKnownFare": 106,
+    "currency": "USD",
+    "observedAt": "2026-03-16T15:24:28Z",
+    "offerCount": 24,
+    "topOffers": [
+      {
+        "price": 106,
+        "currency": "USD",
+        "departureAt": "2026-04-13T11:15:00+03:00",
+        "transfers": 1,
+        "airline": "W4",
+        "deepLink": "/search/..."
+      }
+    ],
+    "raw": null
+  }
+]
 ```
 
 ## How To Monitor The System
