@@ -10,6 +10,8 @@ public record PriceOfferResponse(
         OffsetDateTime departureAt,
         OffsetDateTime returnAt,
         Integer transfers,
+        Integer returnTransfers,
+        Integer stayDays,
         String airline,
         String originAirport,
         String destinationAirport,

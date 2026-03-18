@@ -5,6 +5,8 @@ import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.pricing.dto.LatestPriceResponse;
 import org.skywatch.skywatchapi.routes.Route;
 import org.skywatch.skywatchapi.routes.RouteRepository;
+import org.skywatch.skywatchapi.routes.RouteTripType;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -37,7 +39,8 @@ class PriceControllerTest {
         );
 
         Route route = Route.create("TLV", "MAD", "ECONOMY", "USD", YearMonth.of(2026, 5));
-        UUID routeId = route.getId();
+        UUID routeId = UUID.randomUUID();
+        ReflectionTestUtils.setField(route, "id", routeId);
         PriceSnapshot snapshot = PriceSnapshot.of(
                 routeId,
                 "travelpayouts",
@@ -48,9 +51,14 @@ class PriceControllerTest {
         );
         LatestPriceResponse expected = new LatestPriceResponse(
                 routeId,
+                RouteTripType.ONE_WAY,
                 "2026-05",
                 LocalDate.of(2026, 5, 1),
                 LocalDate.of(2026, 5, 31),
+                null,
+                null,
+                null,
+                null,
                 null,
                 "travelpayouts",
                 new BigDecimal("140.00"),

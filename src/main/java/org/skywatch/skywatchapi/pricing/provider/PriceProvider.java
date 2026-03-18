@@ -1,9 +1,13 @@
 package org.skywatch.skywatchapi.pricing.provider;
 
+import org.skywatch.skywatchapi.routes.RouteTripType;
+
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -20,7 +24,15 @@ public interface PriceProvider {
             String destination,
             String cabinClass,
             String currency,
-            YearMonth departureMonth
+            RouteTripType tripType,
+            YearMonth departureMonth,
+            LocalDate departureDateFrom,
+            LocalDate departureDateTo,
+            LocalDate returnDateFrom,
+            LocalDate returnDateTo,
+            Integer minStayDays,
+            Integer maxStayDays,
+            Integer maxTransfers
     ) {
         public PriceRequest {
             routeId = Objects.requireNonNull(routeId, "routeId must not be null");
@@ -28,7 +40,31 @@ public interface PriceProvider {
             destination = normalizeRequired(destination, "destination");
             cabinClass = normalizeRequired(cabinClass, "cabinClass");
             currency = normalizeRequired(currency, "currency");
+            tripType = Objects.requireNonNull(tripType, "tripType must not be null");
             departureMonth = Objects.requireNonNull(departureMonth, "departureMonth must not be null");
+            departureDateFrom = Objects.requireNonNull(departureDateFrom, "departureDateFrom must not be null");
+            departureDateTo = Objects.requireNonNull(departureDateTo, "departureDateTo must not be null");
+        }
+
+        public List<YearMonth> departureMonths() {
+            return enumerateMonths(departureDateFrom, departureDateTo);
+        }
+
+        public List<YearMonth> returnMonths() {
+            if (returnDateFrom == null || returnDateTo == null) {
+                return List.of();
+            }
+            return enumerateMonths(returnDateFrom, returnDateTo);
+        }
+
+        private static List<YearMonth> enumerateMonths(LocalDate from, LocalDate to) {
+            YearMonth start = YearMonth.from(from);
+            YearMonth end = YearMonth.from(to);
+            ArrayList<YearMonth> months = new ArrayList<>();
+            for (YearMonth current = start; !current.isAfter(end); current = current.plusMonths(1)) {
+                months.add(current);
+            }
+            return List.copyOf(months);
         }
 
         private static String normalizeRequired(String value, String fieldName) {
@@ -63,6 +99,7 @@ public interface PriceProvider {
             OffsetDateTime departureAt,
             OffsetDateTime returnAt,
             Integer transfers,
+            Integer returnTransfers,
             String airline,
             String deepLink
     ) {

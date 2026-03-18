@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
@@ -20,7 +21,13 @@ import java.util.UUID;
         name = "routes",
         uniqueConstraints = @UniqueConstraint(
         name = "uq_route",
-                columnNames = {"origin", "destination", "cabin_class", "currency", "departure_date_from", "departure_date_to"}
+                columnNames = {
+                        "origin", "destination", "cabin_class", "currency", "trip_type",
+                        "departure_date_from", "departure_date_to",
+                        "return_date_from", "return_date_to",
+                        "min_stay_days", "max_stay_days",
+                        "max_transfers"
+                }
         )
 )
 
@@ -42,6 +49,10 @@ public class Route {
     @Column(nullable = false, length = 3)
     private String currency;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "trip_type", nullable = false, length = 20)
+    private RouteTripType tripType;
+
     @Column(name = "departure_month", nullable = false, length = 7)
     private YearMonth departureMonth;
 
@@ -50,6 +61,18 @@ public class Route {
 
     @Column(name = "departure_date_to", nullable = false)
     private LocalDate departureDateTo;
+
+    @Column(name = "return_date_from")
+    private LocalDate returnDateFrom;
+
+    @Column(name = "return_date_to")
+    private LocalDate returnDateTo;
+
+    @Column(name = "min_stay_days")
+    private Integer minStayDays;
+
+    @Column(name = "max_stay_days")
+    private Integer maxStayDays;
 
     @Column(name = "max_transfers")
     private Integer maxTransfers;
@@ -69,6 +92,7 @@ public class Route {
         destination = destination == null ? null : destination.toUpperCase();
         currency = currency == null ? null : currency.toUpperCase();
         if (cabinClass == null) cabinClass = "ECONOMY";
+        if (tripType == null) tripType = RouteTripType.ONE_WAY;
     }
 
 
@@ -82,9 +106,14 @@ public class Route {
                 destination,
                 cabinClass,
                 currency,
+                RouteTripType.ONE_WAY,
                 departureMonth,
                 departureMonth.atDay(1),
                 departureMonth.atEndOfMonth(),
+                null,
+                null,
+                null,
+                null,
                 null
         );
     }
@@ -94,9 +123,14 @@ public class Route {
             String destination,
             String cabinClass,
             String currency,
+            RouteTripType tripType,
             YearMonth departureMonth,
             LocalDate departureDateFrom,
             LocalDate departureDateTo,
+            LocalDate returnDateFrom,
+            LocalDate returnDateTo,
+            Integer minStayDays,
+            Integer maxStayDays,
             Integer maxTransfers
     ) {
         Route r = new Route();
@@ -104,20 +138,43 @@ public class Route {
         r.destination = destination;
         r.cabinClass = cabinClass;
         r.currency = currency;
+        r.tripType = tripType;
         r.departureMonth = departureMonth;
         r.departureDateFrom = departureDateFrom;
         r.departureDateTo = departureDateTo;
+        r.returnDateFrom = returnDateFrom;
+        r.returnDateTo = returnDateTo;
+        r.minStayDays = minStayDays;
+        r.maxStayDays = maxStayDays;
         r.maxTransfers = maxTransfers;
         r.active = true;
         return r;
     }
 
-    public boolean matchesOffer(OffsetDateTime departureAt, Integer transfers) {
+    public boolean matchesOffer(
+            OffsetDateTime departureAt,
+            OffsetDateTime returnAt,
+            Integer outboundTransfers,
+            Integer returnTransfers
+    ) {
         if (departureAt == null) {
             return false;
         }
 
-        return matchesDepartureDate(departureAt.toLocalDate()) && matchesTransfers(transfers);
+        if (!matchesDepartureDate(departureAt.toLocalDate())) {
+            return false;
+        }
+
+        if (!tripType.isRoundTrip()) {
+            return matchesTransfers(outboundTransfers, null);
+        }
+
+        if (!matchesReturnDate(returnAt == null ? null : returnAt.toLocalDate())) {
+            return false;
+        }
+
+        return matchesStayDays(departureAt.toLocalDate(), returnAt.toLocalDate())
+                && matchesTransfers(outboundTransfers, returnTransfers);
     }
 
     public boolean matchesDepartureDate(LocalDate departureDate) {
@@ -129,11 +186,53 @@ public class Route {
     }
 
     public boolean matchesTransfers(Integer transfers) {
+        return matchesTransfers(transfers, null);
+    }
+
+    public boolean matchesTransfers(Integer outboundTransfers, Integer returnTransfers) {
         if (maxTransfers == null) {
             return true;
         }
 
-        return transfers != null && transfers <= maxTransfers;
+        if (outboundTransfers == null || outboundTransfers > maxTransfers) {
+            return false;
+        }
+
+        return !tripType.isRoundTrip() || (returnTransfers != null && returnTransfers <= maxTransfers);
+    }
+
+    public boolean matchesReturnDate(LocalDate returnDate) {
+        if (!tripType.isRoundTrip()) {
+            return returnDate == null;
+        }
+        if (returnDate == null || returnDateFrom == null || returnDateTo == null) {
+            return false;
+        }
+
+        return !returnDate.isBefore(returnDateFrom) && !returnDate.isAfter(returnDateTo);
+    }
+
+    public boolean matchesStayDays(LocalDate departureDate, LocalDate returnDate) {
+        if (!tripType.isRoundTrip()) {
+            return returnDate == null;
+        }
+        if (departureDate == null || returnDate == null || returnDate.isBefore(departureDate)) {
+            return false;
+        }
+
+        int stayDays = Math.toIntExact(ChronoUnit.DAYS.between(departureDate, returnDate) + 1);
+        if (minStayDays != null && stayDays < minStayDays) {
+            return false;
+        }
+        if (maxStayDays != null && stayDays > maxStayDays) {
+            return false;
+        }
+
+        return true;
+    }
+
+    public boolean isRoundTrip() {
+        return tripType != null && tripType.isRoundTrip();
     }
 }
 

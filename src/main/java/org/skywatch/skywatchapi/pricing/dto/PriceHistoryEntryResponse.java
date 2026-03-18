@@ -1,5 +1,6 @@
 package org.skywatch.skywatchapi.pricing.dto;
 
+import org.skywatch.skywatchapi.routes.RouteTripType;
 import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
@@ -11,9 +12,14 @@ import java.util.UUID;
 public record PriceHistoryEntryResponse(
         Long snapshotId,
         UUID routeId,
+        RouteTripType tripType,
         String monitoredDepartureMonth,
         LocalDate departureDateFrom,
         LocalDate departureDateTo,
+        LocalDate returnDateFrom,
+        LocalDate returnDateTo,
+        Integer minStayDays,
+        Integer maxStayDays,
         Integer maxTransfers,
         String provider,
         BigDecimal bestKnownFare,

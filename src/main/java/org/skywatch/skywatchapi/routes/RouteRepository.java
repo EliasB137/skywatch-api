@@ -9,13 +9,19 @@ import java.util.UUID;
 public interface RouteRepository extends JpaRepository<Route, UUID> {
 
     // spring will auto generate the query based on the name see bellow
-    Optional<Route> findByOriginAndDestinationAndCabinClassAndCurrencyAndDepartureDateFromAndDepartureDateTo(
+    Optional<Route> findByOriginAndDestinationAndCabinClassAndCurrencyAndTripTypeAndDepartureDateFromAndDepartureDateToAndReturnDateFromAndReturnDateToAndMinStayDaysAndMaxStayDaysAndMaxTransfers(
             String origin,
             String destination,
             String cabinClass,
             String currency,
+            RouteTripType tripType,
             LocalDate departureDateFrom,
-            LocalDate departureDateTo
+            LocalDate departureDateTo,
+            LocalDate returnDateFrom,
+            LocalDate returnDateTo,
+            Integer minStayDays,
+            Integer maxStayDays,
+            Integer maxTransfers
     );
 }
 

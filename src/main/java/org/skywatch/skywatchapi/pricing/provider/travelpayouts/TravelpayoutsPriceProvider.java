@@ -27,16 +27,7 @@ public class TravelpayoutsPriceProvider implements PriceProvider {
 
     @Override
     public MarketSnapshot fetchMarketSnapshot(PriceRequest request) {
-        TravelpayoutsMarketSnapshot snapshot = dataClient.fetchMonthlyMarketSnapshot(
-                new TravelpayoutsMonthlyFareQuery(
-                        request.origin(),
-                        request.destination(),
-                        request.currency(),
-                        request.cabinClass(),
-                        request.departureMonth(),
-                        null
-                )
-        );
+        TravelpayoutsMarketSnapshot snapshot = dataClient.fetchMarketSnapshot(request);
 
         List<PriceOffer> offers = snapshot.offers().stream()
                 .map(offer -> new PriceOffer(
@@ -45,6 +36,7 @@ public class TravelpayoutsPriceProvider implements PriceProvider {
                         offer.departureDate(),
                         offer.returnDate(),
                         offer.transfers(),
+                        offer.returnTransfers(),
                         offer.airline(),
                         offer.deepLink()
                 ))

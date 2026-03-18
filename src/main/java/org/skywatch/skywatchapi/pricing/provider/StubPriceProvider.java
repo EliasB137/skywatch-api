@@ -37,15 +37,14 @@ public class StubPriceProvider implements PriceProvider {
     @Override
     public MarketSnapshot fetchMarketSnapshot(PriceRequest request) {
         Instant observedAt = Instant.now();
-        OffsetDateTime firstDeparture = request.departureMonth()
-                .atDay(10)
+        OffsetDateTime firstDeparture = request.departureDateFrom()
                 .atTime(9, 0)
                 .atOffset(ZoneOffset.UTC);
 
         List<PriceOffer> offers = List.of(
-                createOffer(request.currency(), firstDeparture, 0, "ST", 320),
-                createOffer(request.currency(), firstDeparture.plusDays(3), 1, "ST", 295),
-                createOffer(request.currency(), firstDeparture.plusDays(7), 0, "ST", 340)
+                createOffer(request, firstDeparture, 0, 0, "ST", 320),
+                createOffer(request, firstDeparture.plusDays(1), 1, 1, "ST", 295),
+                createOffer(request, firstDeparture.plusDays(3), 0, 0, "ST", 340)
         );
 
         BigDecimal bestKnownFare = offers.stream()
@@ -65,22 +64,44 @@ public class StubPriceProvider implements PriceProvider {
     }
 
     private PriceOffer createOffer(
-            String currency,
+            PriceRequest request,
             OffsetDateTime departureAt,
-            int transfers,
+            int outboundTransfers,
+            int returnTransfers,
             String airline,
             int baseAmount
     ) {
         int variance = ThreadLocalRandom.current().nextInt(0, 21);
+        OffsetDateTime returnAt = request.tripType().isRoundTrip()
+                ? resolveReturnAt(request, departureAt, 3)
+                : null;
         return new PriceOffer(
                 BigDecimal.valueOf(baseAmount + variance),
-                currency,
+                request.currency(),
                 departureAt,
-                null,
-                transfers,
+                returnAt,
+                outboundTransfers,
+                request.tripType().isRoundTrip() ? returnTransfers : null,
                 airline,
                 "/stub/offers/" + ThreadLocalRandom.current().nextInt(1000, 9999)
         );
+    }
+
+    private OffsetDateTime resolveReturnAt(PriceRequest request, OffsetDateTime departureAt, int fallbackStayDays) {
+        if (request.returnDateFrom() == null || request.returnDateTo() == null) {
+            return null;
+        }
+
+        long minOffset = request.minStayDays() == null ? fallbackStayDays - 1L : request.minStayDays() - 1L;
+        java.time.LocalDate candidate = departureAt.toLocalDate().plusDays(minOffset);
+        if (candidate.isBefore(request.returnDateFrom())) {
+            candidate = request.returnDateFrom();
+        }
+        if (candidate.isAfter(request.returnDateTo())) {
+            candidate = request.returnDateTo();
+        }
+
+        return candidate.atTime(18, 0).atOffset(ZoneOffset.UTC);
     }
 
     private String serializeRawSnapshot(
