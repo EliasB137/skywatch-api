@@ -18,6 +18,7 @@ import java.util.List;
 @Component
 public class PriceResponseFactory {
 
+    private static final String AVIASALES_BASE_URL = "https://www.aviasales.com";
     private static final int MAX_TOP_OFFERS = 3;
 
     private final ObjectMapper objectMapper;
@@ -101,7 +102,13 @@ public class PriceResponseFactory {
                         offsetDateTime(node, "return_at"),
                         integer(node, "transfers"),
                         text(node, "airline"),
-                        text(node, "link")
+                        text(node, "gate"),
+                        text(node, "origin_airport"),
+                        text(node, "destination_airport"),
+                        integer(node, "duration"),
+                        instant(node, "expires_at"),
+                        text(node, "link"),
+                        aviasalesBookingUrl(text(node, "link"))
                 ))
                 .toList();
     }
@@ -120,9 +127,31 @@ public class PriceResponseFactory {
                         offsetDateTime(node, "returnAt"),
                         integer(node, "transfers"),
                         text(node, "airline"),
+                        null,
+                        null,
+                        null,
+                        null,
+                        instant(node, "expiresAt"),
+                        text(node, "deepLink"),
                         text(node, "deepLink")
                 ))
                 .toList();
+    }
+
+    private String aviasalesBookingUrl(String linkPath) {
+        if (linkPath == null || linkPath.isBlank()) {
+            return null;
+        }
+
+        if (linkPath.startsWith("http://") || linkPath.startsWith("https://")) {
+            return linkPath;
+        }
+
+        if (linkPath.startsWith("/")) {
+            return AVIASALES_BASE_URL + linkPath;
+        }
+
+        return AVIASALES_BASE_URL + "/" + linkPath;
     }
 
     private JsonNode readJson(String rawJson) {

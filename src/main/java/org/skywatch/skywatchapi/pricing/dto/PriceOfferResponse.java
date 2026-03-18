@@ -1,6 +1,7 @@
 package org.skywatch.skywatchapi.pricing.dto;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 
 public record PriceOfferResponse(
@@ -10,5 +11,11 @@ public record PriceOfferResponse(
         OffsetDateTime returnAt,
         Integer transfers,
         String airline,
-        String deepLink
+        String gate,
+        String originAirport,
+        String destinationAirport,
+        Integer durationMinutes,
+        Instant expiresAt,
+        String providerLinkPath,
+        String bookingUrl
 ) {}

@@ -31,8 +31,13 @@ class PriceResponseFactoryTest {
                     {
                       "price": 106,
                       "airline": "W4",
+                      "gate": "Trip.com",
+                      "origin_airport": "TLV",
+                      "destination_airport": "ORY",
+                      "duration": 845,
                       "transfers": 1,
                       "departure_at": "2026-04-13T11:15:00+03:00",
+                      "expires_at": "2026-03-16T17:24:28Z",
                       "link": "/search/offer-106"
                     },
                     {
@@ -57,7 +62,13 @@ class PriceResponseFactoryTest {
         assertThat(response.topOffers()).hasSize(2);
         assertThat(response.topOffers().getFirst().price()).isEqualByComparingTo("106");
         assertThat(response.topOffers().getFirst().airline()).isEqualTo("W4");
-        assertThat(response.topOffers().getFirst().deepLink()).isEqualTo("/search/offer-106");
+        assertThat(response.topOffers().getFirst().gate()).isEqualTo("Trip.com");
+        assertThat(response.topOffers().getFirst().originAirport()).isEqualTo("TLV");
+        assertThat(response.topOffers().getFirst().destinationAirport()).isEqualTo("ORY");
+        assertThat(response.topOffers().getFirst().durationMinutes()).isEqualTo(845);
+        assertThat(response.topOffers().getFirst().expiresAt()).isEqualTo(Instant.parse("2026-03-16T17:24:28Z"));
+        assertThat(response.topOffers().getFirst().providerLinkPath()).isEqualTo("/search/offer-106");
+        assertThat(response.topOffers().getFirst().bookingUrl()).isEqualTo("https://www.aviasales.com/search/offer-106");
         assertThat(response.raw()).isNull();
     }
 
