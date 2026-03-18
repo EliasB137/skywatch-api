@@ -8,6 +8,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.YearMonth;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -17,8 +18,17 @@ class PriceResponseFactoryTest {
     private final PriceResponseFactory factory = new PriceResponseFactory(JsonMapper.builder().build());
 
     @Test
-    void historyEntryFlattensTravelpayoutsOffersAndOmitsRawByDefault() {
-        Route route = Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 4));
+    void historyEntryFlattensTravelpayoutsOffersAndAppliesRouteConstraints() {
+        Route route = Route.create(
+                "TLV",
+                "PAR",
+                "ECONOMY",
+                "USD",
+                YearMonth.of(2026, 4),
+                LocalDate.of(2026, 4, 10),
+                LocalDate.of(2026, 4, 20),
+                1
+        );
         PriceSnapshot snapshot = PriceSnapshot.of(
                 route.getId(),
                 "travelpayouts",
@@ -28,6 +38,16 @@ class PriceResponseFactoryTest {
                 """
                 {
                   "data": [
+                    {
+                      "price": 98,
+                      "airline": "W4",
+                      "origin_airport": "TLV",
+                      "destination_airport": "ORY",
+                      "duration": 845,
+                      "transfers": 2,
+                      "departure_at": "2026-04-12T11:15:00+03:00",
+                      "link": "/search/offer-098"
+                    },
                     {
                       "price": 106,
                       "airline": "W4",
@@ -56,9 +76,12 @@ class PriceResponseFactoryTest {
         PriceHistoryEntryResponse response = factory.toHistoryEntry(route, snapshot, false);
 
         assertThat(response.monitoredDepartureMonth()).isEqualTo("2026-04");
+        assertThat(response.departureDateFrom()).isEqualTo(LocalDate.of(2026, 4, 10));
+        assertThat(response.departureDateTo()).isEqualTo(LocalDate.of(2026, 4, 20));
+        assertThat(response.maxTransfers()).isEqualTo(1);
         assertThat(response.bestKnownFare()).isEqualByComparingTo("106.00");
-        assertThat(response.offerCount()).isEqualTo(2);
-        assertThat(response.topOffers()).hasSize(2);
+        assertThat(response.offerCount()).isEqualTo(1);
+        assertThat(response.topOffers()).hasSize(1);
         assertThat(response.topOffers().getFirst().price()).isEqualByComparingTo("106");
         assertThat(response.topOffers().getFirst().airline()).isEqualTo("W4");
         assertThat(response.topOffers().getFirst().originAirport()).isEqualTo("TLV");
@@ -79,6 +102,7 @@ class PriceResponseFactoryTest {
                 """
                 {
                   "routeId": "%s",
+                  "departureMonth": "2026-04",
                   "amount": "199.99",
                   "currency": "USD",
                   "observedAt": "2026-03-15T10:15:30Z"
@@ -88,6 +112,9 @@ class PriceResponseFactoryTest {
 
         assertThat(response.routeId()).isEqualTo(route.getId());
         assertThat(response.monitoredDepartureMonth()).isEqualTo("2026-04");
+        assertThat(response.departureDateFrom()).isEqualTo(LocalDate.of(2026, 4, 1));
+        assertThat(response.departureDateTo()).isEqualTo(LocalDate.of(2026, 4, 30));
+        assertThat(response.maxTransfers()).isNull();
         assertThat(response.bestKnownFare()).isEqualByComparingTo("199.99");
         assertThat(response.currency()).isEqualTo("USD");
         assertThat(response.observedAt()).isEqualTo(Instant.parse("2026-03-15T10:15:30Z"));
