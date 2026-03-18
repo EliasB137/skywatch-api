@@ -9,6 +9,7 @@ public record RouteResponse(
         String destination,
         String cabinClass,
         String currency,
+        String departureMonth,
         boolean active,
         Instant createdAt // this is used instead of date
 ) {}

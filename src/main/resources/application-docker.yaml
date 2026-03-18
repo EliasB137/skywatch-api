@@ -35,7 +35,7 @@ management:
 
 skywatch:
   polling:
-    fixed-delay-ms: 60000
+    fixed-delay-ms: ${SKYWATCH_POLLING_FIXED_DELAY_MS:21600000}
   cache:
     latest-price-ttl-seconds: 300
   pricing:

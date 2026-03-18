@@ -37,6 +37,7 @@ public class RouteController {
                 r.getDestination(),
                 r.getCabinClass(),
                 r.getCurrency(),
+                r.getDepartureMonth().toString(),
                 r.isActive(),
                 r.getCreatedAt()
         );

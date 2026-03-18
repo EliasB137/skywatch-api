@@ -18,6 +18,7 @@ import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -67,7 +68,7 @@ class NotificationDeliveryIntegrationTest extends IntegrationTestSupport {
 
     @Test
     void drainMarksPendingNotificationAsSentAfterWebhookDelivery() throws InterruptedException {
-        Route route = routeRepository.save(Route.create("TLV", "PAR", "ECONOMY", "USD"));
+        Route route = routeRepository.save(Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 4)));
         alertRuleRepository.save(AlertRule.create(route.getId(), new BigDecimal("210.00"), "USD", 30));
 
         pricingPoller.pollRoute(route);
@@ -87,7 +88,7 @@ class NotificationDeliveryIntegrationTest extends IntegrationTestSupport {
     void drainSchedulesRetryWhenWebhookDeliveryFails() {
         responseStatus.set(500);
 
-        Route route = routeRepository.save(Route.create("TLV", "ROM", "ECONOMY", "USD"));
+        Route route = routeRepository.save(Route.create("TLV", "ROM", "ECONOMY", "USD", YearMonth.of(2026, 4)));
         alertRuleRepository.save(AlertRule.create(route.getId(), new BigDecimal("210.00"), "USD", 30));
 
         pricingPoller.pollRoute(route);

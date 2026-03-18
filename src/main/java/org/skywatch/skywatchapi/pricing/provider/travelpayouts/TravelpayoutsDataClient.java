@@ -4,6 +4,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -30,6 +31,7 @@ public class TravelpayoutsDataClient {
     private final ObjectMapper objectMapper;
     private final TravelpayoutsProperties properties;
 
+    @Autowired
     public TravelpayoutsDataClient(
             RestClient.Builder restClientBuilder,
             ObjectMapper objectMapper,

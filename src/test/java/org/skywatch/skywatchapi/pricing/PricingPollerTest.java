@@ -7,12 +7,13 @@ import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.pricing.provider.PriceProvider;
 import org.skywatch.skywatchapi.routes.Route;
 import org.skywatch.skywatchapi.routes.RouteRepository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,23 +27,27 @@ import static org.mockito.Mockito.when;
 
 class PricingPollerTest {
 
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+
     @Test
-    void pollRoutePersistsBestKnownFareAndCachesLatestPrice() {
+    void pollRoutePersistsBestKnownFareAndCachesLatestPrice() throws Exception {
         RouteRepository routeRepository = mock(RouteRepository.class);
         PriceSnapshotRepository snapshotRepository = mock(PriceSnapshotRepository.class);
         PriceProvider provider = mock(PriceProvider.class);
         LatestPriceCache cache = mock(LatestPriceCache.class);
         AlertEngine alertEngine = mock(AlertEngine.class);
 
-        PricingPoller poller = new PricingPoller(routeRepository, snapshotRepository, provider, cache, alertEngine, 300, 1);
+        PricingPoller poller = new PricingPoller(routeRepository, snapshotRepository, provider, cache, alertEngine, JSON_MAPPER, 300);
 
         UUID routeId = UUID.randomUUID();
+        YearMonth departureMonth = YearMonth.of(2026, 4);
         Route route = mock(Route.class);
         when(route.getId()).thenReturn(routeId);
         when(route.getOrigin()).thenReturn("TLV");
         when(route.getDestination()).thenReturn("LON");
         when(route.getCabinClass()).thenReturn("ECONOMY");
         when(route.getCurrency()).thenReturn("USD");
+        when(route.getDepartureMonth()).thenReturn(departureMonth);
 
         Instant observedAt = Instant.parse("2026-03-15T10:15:30Z");
         PriceProvider.MarketSnapshot marketSnapshot = new PriceProvider.MarketSnapshot(
@@ -79,15 +84,20 @@ class PricingPollerTest {
         assertThat(saved.getRaw()).isEqualTo("{\"data\":[]}");
 
         verify(alertEngine).evaluate(saved);
-        verify(cache).put(
-                eq(routeId),
-                eq("{\"routeId\":\"" + routeId + "\",\"amount\":\"199.99\",\"currency\":\"USD\",\"observedAt\":\"2026-03-15T10:15:30Z\"}"),
-                eq(Duration.ofSeconds(300))
-        );
+        ArgumentCaptor<String> cacheJsonCaptor = ArgumentCaptor.forClass(String.class);
+        verify(cache).put(eq(routeId), cacheJsonCaptor.capture(), eq(Duration.ofSeconds(300)));
+
+        JsonNode cacheJson = JSON_MAPPER.readTree(cacheJsonCaptor.getValue());
+        assertThat(cacheJson.path("routeId").asText()).isEqualTo(routeId.toString());
+        assertThat(cacheJson.path("provider").asText()).isEqualTo("travelpayouts");
+        assertThat(cacheJson.path("departureMonth").asText()).isEqualTo("2026-04");
+        assertThat(cacheJson.path("bestKnownFare").decimalValue()).isEqualByComparingTo("199.99");
+        assertThat(cacheJson.path("currency").asText()).isEqualTo("USD");
+        assertThat(cacheJson.path("observedAt").asText()).isEqualTo("2026-03-15T10:15:30Z");
 
         ArgumentCaptor<PriceProvider.PriceRequest> requestCaptor = ArgumentCaptor.forClass(PriceProvider.PriceRequest.class);
         verify(provider).fetchMarketSnapshot(requestCaptor.capture());
-        assertThat(requestCaptor.getValue().departureMonth()).isEqualTo(YearMonth.now(ZoneOffset.UTC).plusMonths(1));
+        assertThat(requestCaptor.getValue().departureMonth()).isEqualTo(departureMonth);
     }
 
     @Test
@@ -98,7 +108,7 @@ class PricingPollerTest {
         LatestPriceCache cache = mock(LatestPriceCache.class);
         AlertEngine alertEngine = mock(AlertEngine.class);
 
-        PricingPoller poller = new PricingPoller(routeRepository, snapshotRepository, provider, cache, alertEngine, 300, 1);
+        PricingPoller poller = new PricingPoller(routeRepository, snapshotRepository, provider, cache, alertEngine, JSON_MAPPER, 300);
 
         Route route = mock(Route.class);
         when(route.getId()).thenReturn(UUID.randomUUID());
@@ -106,6 +116,7 @@ class PricingPollerTest {
         when(route.getDestination()).thenReturn("LON");
         when(route.getCabinClass()).thenReturn("ECONOMY");
         when(route.getCurrency()).thenReturn("USD");
+        when(route.getDepartureMonth()).thenReturn(YearMonth.of(2026, 4));
 
         when(provider.name()).thenReturn("travelpayouts");
         when(provider.fetchMarketSnapshot(any(PriceProvider.PriceRequest.class))).thenReturn(

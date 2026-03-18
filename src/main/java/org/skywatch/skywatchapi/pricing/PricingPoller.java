@@ -10,11 +10,11 @@ import org.skywatch.skywatchapi.routes.RouteRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
-import java.time.YearMonth;
-import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -28,8 +28,8 @@ public class PricingPoller {
     private final PriceProvider provider;
     private final LatestPriceCache cache;
     private final AlertEngine alertEngine;
+    private final ObjectMapper objectMapper;
     private final Duration ttl;
-    private final int departureMonthOffset;
     private final ExecutorService vexec = Executors.newVirtualThreadPerTaskExecutor();
 
     public PricingPoller(
@@ -38,16 +38,16 @@ public class PricingPoller {
             PriceProvider provider,
             LatestPriceCache cache,
             AlertEngine alertEngine,
-            @Value("${skywatch.cache.latest-price-ttl-seconds:300}") long ttlSeconds,
-            @Value("${skywatch.pricing.departure-month-offset:1}") int departureMonthOffset
+            ObjectMapper objectMapper,
+            @Value("${skywatch.cache.latest-price-ttl-seconds:300}") long ttlSeconds
     ) {
         this.routeRepo = routeRepo;
         this.snapshotRepo = snapshotRepo;
         this.provider = provider;
         this.cache = cache;
         this.alertEngine = alertEngine;
+        this.objectMapper = objectMapper;
         this.ttl = Duration.ofSeconds(ttlSeconds);
-        this.departureMonthOffset = departureMonthOffset;
     }
 
     @Scheduled(fixedDelayString = "${skywatch.polling.fixed-delay-ms:60000}")
@@ -66,7 +66,7 @@ public class PricingPoller {
                 route.getDestination(),
                 route.getCabinClass(),
                 route.getCurrency(),
-                resolveDepartureMonth()
+                route.getDepartureMonth()
         );
 
         PriceProvider.MarketSnapshot marketSnapshot = provider.fetchMarketSnapshot(request);
@@ -92,15 +92,21 @@ public class PricingPoller {
         snapshotRepo.save(snapshot);
         alertEngine.evaluate(snapshot);
 
-        String json = "{\"routeId\":\"" + route.getId()
-                + "\",\"amount\":\"" + marketSnapshot.bestKnownFare()
-                + "\",\"currency\":\"" + marketSnapshot.currency()
-                + "\",\"observedAt\":\"" + marketSnapshot.observedAt()
-                + "\"}";
-        cache.put(route.getId(), json, ttl);
+        cache.put(route.getId(), serializeLatestPrice(route, marketSnapshot), ttl);
     }
 
-    private YearMonth resolveDepartureMonth() {
-        return YearMonth.now(ZoneOffset.UTC).plusMonths(departureMonthOffset);
+    private String serializeLatestPrice(Route route, PriceProvider.MarketSnapshot marketSnapshot) {
+        try {
+            return objectMapper.writeValueAsString(Map.of(
+                    "routeId", route.getId(),
+                    "provider", provider.name(),
+                    "departureMonth", route.getDepartureMonth().toString(),
+                    "bestKnownFare", marketSnapshot.bestKnownFare(),
+                    "currency", marketSnapshot.currency(),
+                    "observedAt", marketSnapshot.observedAt()
+            ));
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to serialize latest price cache entry", ex);
+        }
     }
 }

@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.UUID;
 
 
@@ -17,7 +18,7 @@ import java.util.UUID;
         name = "routes",
         uniqueConstraints = @UniqueConstraint(
                 name = "uq_route",
-                columnNames = {"origin", "destination", "cabin_class", "currency"}
+                columnNames = {"origin", "destination", "cabin_class", "currency", "departure_month"}
         )
 )
 
@@ -38,6 +39,9 @@ public class Route {
 
     @Column(nullable = false, length = 3)
     private String currency;
+
+    @Column(name = "departure_month", nullable = false, length = 7)
+    private YearMonth departureMonth;
 
     @Column(nullable = false)
     private boolean active = true;
@@ -61,12 +65,13 @@ public class Route {
     // This function is used for clearner more readable code
     // Route r = Route.create("JFK", "LAX", "ECONOMY", "USD");
     // sets to active automatically
-    public static Route create(String origin, String destination, String cabinClass, String currency) {
+    public static Route create(String origin, String destination, String cabinClass, String currency, YearMonth departureMonth) {
         Route r = new Route();
         r.origin = origin;
         r.destination = destination;
         r.cabinClass = cabinClass;
         r.currency = currency;
+        r.departureMonth = departureMonth;
         r.active = true;
         return r;
     }

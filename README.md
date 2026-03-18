@@ -1,0 +1,421 @@
+# SkyWatch API
+
+SkyWatch API is a Spring Boot backend for monitoring flight fares over time.
+
+It is not a booking engine and it does not run a user-triggered live search flow. The product shape is a scheduled monitoring system:
+
+- you register routes to watch
+- a background poller checks a provider on a schedule
+- snapshots are stored in PostgreSQL
+- the latest value is cached in Redis
+- alert rules are evaluated on new snapshots
+- notifications are queued in an outbox and delivered by a worker
+
+## Current Status
+
+The project currently includes:
+
+- Docker Compose for PostgreSQL, Redis, and the API
+- Flyway-managed schema migrations
+- routes API
+- scheduled price polling
+- PostgreSQL snapshot history
+- Redis latest-price cache
+- alert rules with cooldowns
+- notification outbox with retries and Micrometer metrics
+- GitHub Actions CI
+- Travelpayouts provider integration
+- Testcontainers integration tests for Postgres and Redis
+
+Important: the default runtime still uses the stub price provider. Travelpayouts is integrated, but it is opt-in through environment variables.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["RouteController"] --> B["RouteService"]
+    B --> C["routes table"]
+    D["PricingPoller"] --> E["PriceProvider"]
+    E --> F["StubPriceProvider or TravelpayoutsPriceProvider"]
+    D --> G["price_snapshots table"]
+    D --> H["LatestPriceCache (Redis)"]
+    D --> I["AlertEngine"]
+    I --> J["alert_events table"]
+    I --> K["notification_outbox table"]
+    L["OutboxWorker"] --> K
+    L --> M["WebhookSender"]
+    M --> N["External webhook"]
+```
+
+## Main Components
+
+- `routes`: stores monitored routes
+- `pricing`: polls providers, persists snapshots, exposes price endpoints
+- `alerts`: stores alert rules and emits alert events when thresholds are crossed
+- `notifications`: delivers queued webhook notifications with retries
+- `pricing/provider/travelpayouts`: real provider integration
+
+## Data Model
+
+Flyway migrations live under `src/main/resources/db/migration`.
+
+Main tables:
+
+- `routes`
+- `price_snapshots`
+- `alert_rules`
+- `alert_events`
+- `notification_outbox`
+
+## API Surface
+
+### Routes
+
+- `POST /routes`
+- `GET /routes`
+
+Create route request:
+
+```json
+{
+  "origin": "TLV",
+  "destination": "LON",
+  "cabinClass": "ECONOMY",
+  "currency": "USD",
+  "departureMonth": "2026-04"
+}
+```
+
+`departureMonth` is optional. If you omit it, the API defaults to the configured month offset.
+
+If you want an immediate first snapshot after creating a route, call:
+
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8080/routes/<route-id>/prices/poll" -Method Post
+```
+
+### Alerts
+
+- `POST /routes/{routeId}/alerts`
+- `GET /routes/{routeId}/alerts`
+
+Create alert request:
+
+```json
+{
+  "targetPrice": 350,
+  "currency": "USD",
+  "cooldownMinutes": 60
+}
+```
+
+### Prices
+
+- `GET /routes/{routeId}/prices/latest`
+- `POST /routes/{routeId}/prices/poll`
+- `GET /routes/{routeId}/prices?limit=50`
+- `GET /routes/{routeId}/prices?limit=10&includeRaw=true`
+
+`/prices/latest` returns a compact monitoring summary.
+
+`/prices` returns readable history entries with:
+
+- the monitored departure month
+- the best known fare seen at that poll
+- the top provider offers for that poll
+- full Aviasales booking URLs for Travelpayouts-backed offers
+- practical offer fields such as airports, duration, and expiry
+- optional raw provider JSON only when `includeRaw=true`
+
+## Run Modes
+
+### 1. Stub Provider Mode
+
+This is the default and the easiest way to learn the system.
+
+- no Travelpayouts token required
+- provider returns synthetic offers
+- polling, caching, alerts, and notifications all still work
+
+Use this when:
+
+- you want predictable local development
+- you are testing routes/alerts/outbox behavior
+- you are onboarding yourself to the project
+
+### 2. Travelpayouts Mode
+
+This uses the Travelpayouts Data API through the Travelpayouts provider package.
+
+- enable it with `TRAVELPAYOUTS_ENABLED=true`
+- provide `TRAVELPAYOUTS_API_TOKEN`
+- optionally provide `TRAVELPAYOUTS_MARKET`
+
+Use this when:
+
+- you want real provider-backed monthly market snapshots
+- you want to validate the integration end to end
+
+Important: even in Travelpayouts mode, the app is still a scheduled fare-monitoring backend. It is not a live booking/search UI.
+
+## Local Development
+
+### Prerequisites
+
+- Java 21+
+- Docker Desktop
+- Maven Wrapper
+
+### Start Postgres and Redis
+
+```powershell
+docker compose up -d postgres redis
+```
+
+### Run the API with the stub provider
+
+```powershell
+$env:POSTGRES_PASSWORD = "change-me"
+$env:WEBHOOK_URL = "http://localhost:8081/webhooks/skywatch"
+./mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+```
+
+### Run the API with Travelpayouts
+
+```powershell
+$env:POSTGRES_PASSWORD = "change-me"
+$env:WEBHOOK_URL = "http://localhost:8081/webhooks/skywatch"
+$env:TRAVELPAYOUTS_ENABLED = "true"
+$env:TRAVELPAYOUTS_API_TOKEN = "your-token"
+$env:TRAVELPAYOUTS_MARKET = "us"
+./mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+```
+
+## Docker Compose
+
+The `api` service now passes Travelpayouts configuration through to the container.
+
+### Example `.env`
+
+Use `.env.example` as the template for your local `.env`.
+
+### Run with the stub provider
+
+```powershell
+docker compose up --build -d
+```
+
+### Run with Travelpayouts
+
+Set these values in `.env` first:
+
+```text
+TRAVELPAYOUTS_ENABLED=true
+TRAVELPAYOUTS_API_TOKEN=your-token
+TRAVELPAYOUTS_MARKET=us
+```
+
+Then run:
+
+```powershell
+docker compose up --build -d
+```
+
+## First End-to-End Walkthrough
+
+### 1. Check health
+
+```powershell
+Invoke-RestMethod http://localhost:8080/actuator/health
+```
+
+You should see `status: UP` plus `db` and `redis` health details.
+
+### 2. Create a route
+
+```powershell
+$route = Invoke-RestMethod `
+  -Uri http://localhost:8080/routes `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"origin":"TLV","destination":"LON","cabinClass":"ECONOMY","currency":"USD"}'
+
+$route.id
+```
+
+### 3. Create an alert on that route
+
+```powershell
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/routes/$($route.id)/alerts" `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body '{"targetPrice":350,"currency":"USD","cooldownMinutes":60}'
+```
+
+### 4. Wait for the poller
+
+The poller runs every 6 hours by default. For local experimentation, you can temporarily shorten it with:
+
+```powershell
+$env:SKYWATCH_POLLING_FIXED_DELAY_MS = "60000"
+```
+
+If you do not want to wait, trigger a manual poll:
+
+```powershell
+Invoke-RestMethod -Uri "http://localhost:8080/routes/$($route.id)/prices/poll" -Method Post
+```
+
+### 5. Check the latest price
+
+```powershell
+Invoke-RestMethod "http://localhost:8080/routes/$($route.id)/prices/latest"
+```
+
+Example shape:
+
+```json
+{
+  "routeId": "....",
+  "monitoredDepartureMonth": "2026-04",
+  "provider": "travelpayouts",
+  "bestKnownFare": 106,
+  "currency": "USD",
+  "observedAt": "2026-03-16T15:24:28Z"
+}
+```
+
+### 6. Check historical snapshots
+
+```powershell
+Invoke-RestMethod "http://localhost:8080/routes/$($route.id)/prices?limit=10"
+```
+
+Example shape:
+
+```json
+[
+  {
+    "snapshotId": 71,
+    "routeId": "....",
+    "monitoredDepartureMonth": "2026-04",
+    "provider": "travelpayouts",
+    "bestKnownFare": 106,
+    "currency": "USD",
+    "observedAt": "2026-03-16T15:24:28Z",
+    "offerCount": 24,
+    "topOffers": [
+      {
+        "price": 106,
+        "currency": "USD",
+        "departureAt": "2026-04-13T11:15:00+03:00",
+        "transfers": 1,
+        "airline": "W4",
+        "originAirport": "TLV",
+        "destinationAirport": "ORY",
+        "durationMinutes": 845,
+        "expiresAt": "2026-03-16T17:24:28Z",
+        "providerLinkPath": "/search/...",
+        "bookingUrl": "https://www.aviasales.com/search/..."
+      }
+    ],
+    "raw": null
+  }
+]
+```
+
+For Travelpayouts-backed offers, `bookingUrl` is a full Aviasales search URL built from the provider link path. These links are useful for opening the surfaced itinerary quickly, but provider inventory can expire or redirect if the exact cached fare is no longer available.
+
+## How To Monitor The System
+
+### Actuator
+
+Useful endpoints:
+
+- `GET /actuator/health`
+- `GET /actuator/metrics`
+- `GET /actuator/metrics/skywatch_notifications_sent_total`
+- `GET /actuator/metrics/skywatch_notifications_failed_total`
+- `GET /actuator/metrics/skywatch_notifications_dead_total`
+
+### PostgreSQL
+
+Inspect tables:
+
+```powershell
+docker exec skywatch-postgres psql -U skywatch -d skywatch -c "select * from routes;"
+docker exec skywatch-postgres psql -U skywatch -d skywatch -c "select * from price_snapshots order by observed_at desc limit 10;"
+docker exec skywatch-postgres psql -U skywatch -d skywatch -c "select * from alert_events order by created_at desc limit 10;"
+docker exec skywatch-postgres psql -U skywatch -d skywatch -c "select id, status, attempts, next_attempt_at, sent_at from notification_outbox order by id desc limit 10;"
+```
+
+### Redis
+
+Inspect latest-price cache entries:
+
+```powershell
+docker exec skywatch-redis redis-cli KEYS "latest_price:*"
+docker exec skywatch-redis redis-cli GET "latest_price:<route-id>"
+```
+
+### Logs
+
+Follow API logs:
+
+```powershell
+docker compose logs -f api
+```
+
+Things to watch for:
+
+- `PricingPoller` activity
+- `No market fares available` messages when a provider returns no usable fare
+- notification retry behavior from `OutboxWorker`
+
+## Testing
+
+Run the whole test suite:
+
+```powershell
+./mvnw.cmd test
+```
+
+What this covers:
+
+- unit tests for Travelpayouts property binding and client mapping
+- provider tests
+- poller tests
+- smoke test using H2
+- Testcontainers integration tests using real Postgres and Redis containers
+
+If Docker is available, the Testcontainers suite will run automatically. If Docker is not available, those tests are skipped.
+
+## What "Working Correctly" Looks Like
+
+The project is behaving correctly when all of the following are true:
+
+- `./mvnw.cmd test` passes
+- `GET /actuator/health` returns `UP`
+- creating a route works
+- after polling, `price_snapshots` contains rows for the route
+- Redis contains `latest_price:{routeId}`
+- when an alert threshold is crossed, `alert_events` gets a new row
+- `notification_outbox` moves from `PENDING` to `SENT`
+
+## Current Limitations
+
+- the app still uses scheduled polling as its core architecture
+- Travelpayouts is integrated but not the default mode
+- the API stores and exposes monitored fare snapshots, not booking-ready live search sessions
+
+## Recommended Daily Workflow
+
+1. Start in stub mode and verify the end-to-end pipeline.
+2. Switch to Travelpayouts mode only when you want real provider data.
+3. Use Actuator, Postgres, Redis, and outbox status to debug behavior.
+4. Run `./mvnw.cmd test` before pushing changes.
+
+## Next Good Improvement
+
+The next clean product step is to run the normal Docker workflow against the real Travelpayouts provider and document one real provider-backed demo route from creation to notification delivery.
