@@ -2,14 +2,20 @@ package org.skywatch.skywatchapi.routes.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+
+import java.time.LocalDate;
 
 public record CreateRouteRequest(
         @NotBlank @Size(min = 3, max = 3) String origin,
         @NotBlank @Size(min = 3, max = 3) String destination,
         @NotBlank String cabinClass,
         @NotBlank @Size(min = 3, max = 3) String currency,
-        @Pattern(regexp = "^\\d{4}-(0[1-9]|1[0-2])$", message = "departureMonth must use YYYY-MM") String departureMonth
+        @Pattern(regexp = "^\\d{4}-(0[1-9]|1[0-2])$", message = "departureMonth must use YYYY-MM") String departureMonth,
+        LocalDate departureDateFrom,
+        LocalDate departureDateTo,
+        @PositiveOrZero Integer maxTransfers
 ) {}
 
 /**
