@@ -123,6 +123,8 @@ Create alert request:
 - the monitored departure month
 - the best known fare seen at that poll
 - the top provider offers for that poll
+- full Aviasales booking URLs for Travelpayouts-backed offers
+- practical offer fields such as seller, airports, duration, and expiry
 - optional raw provider JSON only when `includeRaw=true`
 
 ## Run Modes
@@ -310,13 +312,21 @@ Example shape:
         "departureAt": "2026-04-13T11:15:00+03:00",
         "transfers": 1,
         "airline": "W4",
-        "deepLink": "/search/..."
+        "gate": "Trip.com",
+        "originAirport": "TLV",
+        "destinationAirport": "ORY",
+        "durationMinutes": 845,
+        "expiresAt": "2026-03-16T17:24:28Z",
+        "providerLinkPath": "/search/...",
+        "bookingUrl": "https://www.aviasales.com/search/..."
       }
     ],
     "raw": null
   }
 ]
 ```
+
+For Travelpayouts-backed offers, `bookingUrl` is a full Aviasales search URL built from the provider link path. These links are useful for opening the surfaced itinerary quickly, but provider inventory can expire or redirect if the exact cached fare is no longer available.
 
 ## How To Monitor The System
 
