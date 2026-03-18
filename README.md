@@ -79,14 +79,28 @@ Create route request:
 ```json
 {
   "origin": "TLV",
-  "destination": "LON",
+  "destination": "PAR",
   "cabinClass": "ECONOMY",
   "currency": "USD",
-  "departureMonth": "2026-04"
+  "departureMonth": "2026-05",
+  "departureDateFrom": "2026-05-10",
+  "departureDateTo": "2026-05-20",
+  "maxTransfers": 1
 }
 ```
 
-`departureMonth` is optional. If you omit it, the API defaults to the configured month offset.
+Route watches are trip-oriented:
+
+- `departureMonth` selects the monitored month
+- `departureDateFrom` and `departureDateTo` narrow that month to the travel dates you care about
+- `maxTransfers` filters out offers with too many stops
+
+Rules:
+
+- `departureMonth` is optional. If you omit it, the API defaults to the configured month offset.
+- if you omit the date window, the route watches the full resolved month
+- if you provide one or both dates, they must stay inside the resolved month
+- if you omit `maxTransfers`, any transfer count is allowed
 
 If you want an immediate first snapshot after creating a route, call:
 
@@ -121,6 +135,7 @@ Create alert request:
 `/prices` returns readable history entries with:
 
 - the monitored departure month
+- the watched travel window and stop cap
 - the best known fare seen at that poll
 - the top provider offers for that poll
 - full Aviasales booking URLs for Travelpayouts-backed offers
@@ -238,7 +253,7 @@ $route = Invoke-RestMethod `
   -Uri http://localhost:8080/routes `
   -Method Post `
   -ContentType "application/json" `
-  -Body '{"origin":"TLV","destination":"LON","cabinClass":"ECONOMY","currency":"USD"}'
+  -Body '{"origin":"TLV","destination":"PAR","cabinClass":"ECONOMY","currency":"USD","departureMonth":"2026-05","departureDateFrom":"2026-05-10","departureDateTo":"2026-05-20","maxTransfers":1}'
 
 $route.id
 ```
@@ -278,11 +293,14 @@ Example shape:
 ```json
 {
   "routeId": "....",
-  "monitoredDepartureMonth": "2026-04",
+  "monitoredDepartureMonth": "2026-05",
+  "departureDateFrom": "2026-05-10",
+  "departureDateTo": "2026-05-20",
+  "maxTransfers": 1,
   "provider": "travelpayouts",
-  "bestKnownFare": 106,
+  "bestKnownFare": 89,
   "currency": "USD",
-  "observedAt": "2026-03-16T15:24:28Z"
+  "observedAt": "2026-03-18T09:49:57Z"
 }
 ```
 
@@ -297,25 +315,28 @@ Example shape:
 ```json
 [
   {
-    "snapshotId": 71,
+    "snapshotId": 4,
     "routeId": "....",
-    "monitoredDepartureMonth": "2026-04",
+    "monitoredDepartureMonth": "2026-05",
+    "departureDateFrom": "2026-05-10",
+    "departureDateTo": "2026-05-20",
+    "maxTransfers": 1,
     "provider": "travelpayouts",
-    "bestKnownFare": 106,
+    "bestKnownFare": 89,
     "currency": "USD",
-    "observedAt": "2026-03-16T15:24:28Z",
-    "offerCount": 24,
+    "observedAt": "2026-03-18T09:49:57Z",
+    "offerCount": 11,
     "topOffers": [
       {
-        "price": 106,
+        "price": 89,
         "currency": "USD",
-        "departureAt": "2026-04-13T11:15:00+03:00",
+        "departureAt": "2026-05-18T18:55:00+03:00",
         "transfers": 1,
         "airline": "W4",
         "originAirport": "TLV",
-        "destinationAirport": "ORY",
-        "durationMinutes": 845,
-        "expiresAt": "2026-03-16T17:24:28Z",
+        "destinationAirport": "BVA",
+        "durationMinutes": 1445,
+        "expiresAt": null,
         "providerLinkPath": "/search/...",
         "bookingUrl": "https://www.aviasales.com/search/..."
       }
@@ -370,7 +391,7 @@ docker compose logs -f api
 Things to watch for:
 
 - `PricingPoller` activity
-- `No market fares available` messages when a provider returns no usable fare
+- `No matching fares available` messages when the provider returns offers that do not match the route constraints
 - notification retry behavior from `OutboxWorker`
 
 ## Testing
@@ -407,7 +428,7 @@ The project is behaving correctly when all of the following are true:
 
 - the app still uses scheduled polling as its core architecture
 - Travelpayouts is integrated but not the default mode
-- the API stores and exposes monitored fare snapshots, not booking-ready live search sessions
+- provider-backed offers are cached market fares, not guaranteed checkout quotes
 
 ## Recommended Daily Workflow
 
@@ -418,4 +439,4 @@ The project is behaving correctly when all of the following are true:
 
 ## Next Good Improvement
 
-The next clean product step is to run the normal Docker workflow against the real Travelpayouts provider and document one real provider-backed demo route from creation to notification delivery.
+The next clean product step is to support round-trip watch constraints so users can monitor complete trip windows instead of only one-way departure ranges.
