@@ -124,7 +124,7 @@ Create alert request:
 - the best known fare seen at that poll
 - the top provider offers for that poll
 - full Aviasales booking URLs for Travelpayouts-backed offers
-- practical offer fields such as seller, airports, duration, and expiry
+- practical offer fields such as airports, duration, and expiry
 - optional raw provider JSON only when `includeRaw=true`
 
 ## Run Modes
@@ -312,7 +312,6 @@ Example shape:
         "departureAt": "2026-04-13T11:15:00+03:00",
         "transfers": 1,
         "airline": "W4",
-        "gate": "Trip.com",
         "originAirport": "TLV",
         "destinationAirport": "ORY",
         "durationMinutes": 845,

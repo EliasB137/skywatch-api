@@ -31,7 +31,6 @@ class PriceResponseFactoryTest {
                     {
                       "price": 106,
                       "airline": "W4",
-                      "gate": "Trip.com",
                       "origin_airport": "TLV",
                       "destination_airport": "ORY",
                       "duration": 845,
@@ -62,7 +61,6 @@ class PriceResponseFactoryTest {
         assertThat(response.topOffers()).hasSize(2);
         assertThat(response.topOffers().getFirst().price()).isEqualByComparingTo("106");
         assertThat(response.topOffers().getFirst().airline()).isEqualTo("W4");
-        assertThat(response.topOffers().getFirst().gate()).isEqualTo("Trip.com");
         assertThat(response.topOffers().getFirst().originAirport()).isEqualTo("TLV");
         assertThat(response.topOffers().getFirst().destinationAirport()).isEqualTo("ORY");
         assertThat(response.topOffers().getFirst().durationMinutes()).isEqualTo(845);

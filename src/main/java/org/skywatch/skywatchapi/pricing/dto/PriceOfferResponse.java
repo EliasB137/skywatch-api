@@ -11,7 +11,6 @@ public record PriceOfferResponse(
         OffsetDateTime returnAt,
         Integer transfers,
         String airline,
-        String gate,
         String originAirport,
         String destinationAirport,
         Integer durationMinutes,
