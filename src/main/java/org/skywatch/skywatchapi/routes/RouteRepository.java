@@ -2,15 +2,20 @@ package org.skywatch.skywatchapi.routes;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.time.YearMonth;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface RouteRepository extends JpaRepository<Route, UUID> {
 
     // spring will auto generate the query based on the name see bellow
-    Optional<Route> findByOriginAndDestinationAndCabinClassAndCurrencyAndDepartureMonth(
-            String origin, String destination, String cabinClass, String currency, YearMonth departureMonth
+    Optional<Route> findByOriginAndDestinationAndCabinClassAndCurrencyAndDepartureDateFromAndDepartureDateTo(
+            String origin,
+            String destination,
+            String cabinClass,
+            String currency,
+            LocalDate departureDateFrom,
+            LocalDate departureDateTo
     );
 }
 

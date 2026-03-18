@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
@@ -31,13 +32,26 @@ public class RouteService {
         String destination = req.destination().toUpperCase();
         String cabin = req.cabinClass().toUpperCase();
         String currency = req.currency().toUpperCase();
-        YearMonth departureMonth = resolveDepartureMonth(req.departureMonth());
+        ResolvedTripWindow tripWindow = resolveTripWindow(
+                req.departureMonth(),
+                req.departureDateFrom(),
+                req.departureDateTo()
+        );
 
         if (origin.equals(destination)) {
             throw new IllegalArgumentException("origin and destination must differ");
         }
 
-        Route route = Route.create(origin, destination, cabin, currency, departureMonth);
+        Route route = Route.create(
+                origin,
+                destination,
+                cabin,
+                currency,
+                tripWindow.departureMonth(),
+                tripWindow.departureDateFrom(),
+                tripWindow.departureDateTo(),
+                req.maxTransfers()
+        );
 
         try {
             return repo.save(route);
@@ -52,16 +66,64 @@ public class RouteService {
         return repo.findAll();
     }
 
-    private YearMonth resolveDepartureMonth(String requestedDepartureMonth) {
-        if (requestedDepartureMonth == null || requestedDepartureMonth.isBlank()) {
-            return YearMonth.now(ZoneOffset.UTC).plusMonths(defaultDepartureMonthOffset);
+    private ResolvedTripWindow resolveTripWindow(
+            String requestedDepartureMonth,
+            LocalDate requestedDepartureDateFrom,
+            LocalDate requestedDepartureDateTo
+    ) {
+        YearMonth departureMonth = resolveDepartureMonth(
+                requestedDepartureMonth,
+                requestedDepartureDateFrom,
+                requestedDepartureDateTo
+        );
+        LocalDate departureDateFrom = requestedDepartureDateFrom != null
+                ? requestedDepartureDateFrom
+                : departureMonth.atDay(1);
+        LocalDate departureDateTo = requestedDepartureDateTo != null
+                ? requestedDepartureDateTo
+                : departureMonth.atEndOfMonth();
+
+        if (departureDateFrom.isAfter(departureDateTo)) {
+            throw new IllegalArgumentException("departureDateFrom must be on or before departureDateTo");
         }
-        try {
-            return YearMonth.parse(requestedDepartureMonth);
-        } catch (DateTimeParseException ex) {
-            throw new IllegalArgumentException("departureMonth must use YYYY-MM", ex);
+
+        if (!YearMonth.from(departureDateFrom).equals(departureMonth)
+                || !YearMonth.from(departureDateTo).equals(departureMonth)) {
+            throw new IllegalArgumentException("departureDateFrom and departureDateTo must stay within departureMonth");
         }
+
+        return new ResolvedTripWindow(departureMonth, departureDateFrom, departureDateTo);
     }
+
+    private YearMonth resolveDepartureMonth(
+            String requestedDepartureMonth,
+            LocalDate requestedDepartureDateFrom,
+            LocalDate requestedDepartureDateTo
+    ) {
+        if (requestedDepartureMonth != null && !requestedDepartureMonth.isBlank()) {
+            try {
+                return YearMonth.parse(requestedDepartureMonth);
+            } catch (DateTimeParseException ex) {
+                throw new IllegalArgumentException("departureMonth must use YYYY-MM", ex);
+            }
+        }
+
+        if (requestedDepartureDateFrom != null) {
+            return YearMonth.from(requestedDepartureDateFrom);
+        }
+
+        if (requestedDepartureDateTo != null) {
+            return YearMonth.from(requestedDepartureDateTo);
+        }
+
+        return YearMonth.now(ZoneOffset.UTC).plusMonths(defaultDepartureMonthOffset);
+    }
+
+    private record ResolvedTripWindow(
+            YearMonth departureMonth,
+            LocalDate departureDateFrom,
+            LocalDate departureDateTo
+    ) {}
 }
 
 

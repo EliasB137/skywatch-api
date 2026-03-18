@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -70,20 +70,32 @@ public class PricingPoller {
         );
 
         PriceProvider.MarketSnapshot marketSnapshot = provider.fetchMarketSnapshot(request);
-        if (marketSnapshot.bestKnownFare() == null) {
+        List<PriceProvider.PriceOffer> matchingOffers = marketSnapshot.offers().stream()
+                .filter(offer -> route.matchesOffer(offer.departureAt(), offer.transfers()))
+                .toList();
+
+        if (matchingOffers.isEmpty()) {
             log.info(
-                    "No market fares available for routeId={} provider={} month={}",
+                    "No matching fares available for routeId={} provider={} month={} window={}..{} maxTransfers={}",
                     route.getId(),
                     provider.name(),
-                    marketSnapshot.departureMonth()
+                    marketSnapshot.departureMonth(),
+                    route.getDepartureDateFrom(),
+                    route.getDepartureDateTo(),
+                    route.getMaxTransfers()
             );
             return;
         }
 
+        java.math.BigDecimal bestKnownFare = matchingOffers.stream()
+                .map(PriceProvider.PriceOffer::amount)
+                .min(java.math.BigDecimal::compareTo)
+                .orElse(null);
+
         PriceSnapshot snapshot = PriceSnapshot.of(
                 route.getId(),
                 provider.name(),
-                marketSnapshot.bestKnownFare(),
+                bestKnownFare,
                 marketSnapshot.currency(),
                 marketSnapshot.observedAt(),
                 marketSnapshot.rawJson()
@@ -92,19 +104,27 @@ public class PricingPoller {
         snapshotRepo.save(snapshot);
         alertEngine.evaluate(snapshot);
 
-        cache.put(route.getId(), serializeLatestPrice(route, marketSnapshot), ttl);
+        cache.put(route.getId(), serializeLatestPrice(route, marketSnapshot, bestKnownFare), ttl);
     }
 
-    private String serializeLatestPrice(Route route, PriceProvider.MarketSnapshot marketSnapshot) {
+    private String serializeLatestPrice(
+            Route route,
+            PriceProvider.MarketSnapshot marketSnapshot,
+            java.math.BigDecimal bestKnownFare
+    ) {
         try {
-            return objectMapper.writeValueAsString(Map.of(
-                    "routeId", route.getId(),
-                    "provider", provider.name(),
-                    "departureMonth", route.getDepartureMonth().toString(),
-                    "bestKnownFare", marketSnapshot.bestKnownFare(),
-                    "currency", marketSnapshot.currency(),
-                    "observedAt", marketSnapshot.observedAt()
-            ));
+            LinkedHashMap<String, Object> latestPrice = new LinkedHashMap<>();
+            latestPrice.put("routeId", route.getId());
+            latestPrice.put("provider", provider.name());
+            latestPrice.put("departureMonth", route.getDepartureMonth().toString());
+            latestPrice.put("departureDateFrom", route.getDepartureDateFrom());
+            latestPrice.put("departureDateTo", route.getDepartureDateTo());
+            latestPrice.put("maxTransfers", route.getMaxTransfers());
+            latestPrice.put("bestKnownFare", bestKnownFare);
+            latestPrice.put("currency", marketSnapshot.currency());
+            latestPrice.put("observedAt", marketSnapshot.observedAt());
+
+            return objectMapper.writeValueAsString(latestPrice);
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to serialize latest price cache entry", ex);
         }

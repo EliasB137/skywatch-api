@@ -8,6 +8,7 @@ import org.skywatch.skywatchapi.routes.RouteRepository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,6 +49,9 @@ class PriceControllerTest {
         LatestPriceResponse expected = new LatestPriceResponse(
                 routeId,
                 "2026-05",
+                LocalDate.of(2026, 5, 1),
+                LocalDate.of(2026, 5, 31),
+                null,
                 "travelpayouts",
                 new BigDecimal("140.00"),
                 "USD",

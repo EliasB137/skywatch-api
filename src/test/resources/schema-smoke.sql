@@ -5,6 +5,9 @@ create table if not exists routes (
     cabin_class varchar(50) not null,
     currency char(3) not null,
     departure_month char(7) not null,
+    departure_date_from date not null,
+    departure_date_to date not null,
+    max_transfers int null,
     active boolean not null,
     created_at timestamp with time zone not null
 );

@@ -7,12 +7,15 @@ import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.pricing.provider.PriceProvider;
 import org.skywatch.skywatchapi.routes.Route;
 import org.skywatch.skywatchapi.routes.RouteRepository;
+import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.UUID;
@@ -41,29 +44,53 @@ class PricingPollerTest {
 
         UUID routeId = UUID.randomUUID();
         YearMonth departureMonth = YearMonth.of(2026, 4);
-        Route route = mock(Route.class);
-        when(route.getId()).thenReturn(routeId);
-        when(route.getOrigin()).thenReturn("TLV");
-        when(route.getDestination()).thenReturn("LON");
-        when(route.getCabinClass()).thenReturn("ECONOMY");
-        when(route.getCurrency()).thenReturn("USD");
-        when(route.getDepartureMonth()).thenReturn(departureMonth);
+        Route route = Route.create(
+                "TLV",
+                "LON",
+                "ECONOMY",
+                "USD",
+                departureMonth,
+                LocalDate.of(2026, 4, 10),
+                LocalDate.of(2026, 4, 20),
+                1
+        );
+        ReflectionTestUtils.setField(route, "id", routeId);
 
         Instant observedAt = Instant.parse("2026-03-15T10:15:30Z");
         PriceProvider.MarketSnapshot marketSnapshot = new PriceProvider.MarketSnapshot(
-                new BigDecimal("199.99"),
+                new BigDecimal("149.99"),
                 "USD",
                 observedAt,
                 YearMonth.of(2026, 4),
-                List.of(new PriceProvider.PriceOffer(
-                        new BigDecimal("199.99"),
-                        "USD",
-                        null,
-                        null,
-                        0,
-                        "LY",
-                        "/search/example"
-                )),
+                List.of(
+                        new PriceProvider.PriceOffer(
+                                new BigDecimal("149.99"),
+                                "USD",
+                                OffsetDateTime.parse("2026-04-11T09:00:00Z"),
+                                null,
+                                2,
+                                "LY",
+                                "/search/too-many-transfers"
+                        ),
+                        new PriceProvider.PriceOffer(
+                                new BigDecimal("199.99"),
+                                "USD",
+                                OffsetDateTime.parse("2026-04-12T09:00:00Z"),
+                                null,
+                                1,
+                                "LY",
+                                "/search/matching-offer"
+                        ),
+                        new PriceProvider.PriceOffer(
+                                new BigDecimal("99.99"),
+                                "USD",
+                                OffsetDateTime.parse("2026-04-25T09:00:00Z"),
+                                null,
+                                0,
+                                "LY",
+                                "/search/outside-window"
+                        )
+                ),
                 "{\"data\":[]}",
                 true
         );
@@ -91,6 +118,9 @@ class PricingPollerTest {
         assertThat(cacheJson.path("routeId").asText()).isEqualTo(routeId.toString());
         assertThat(cacheJson.path("provider").asText()).isEqualTo("travelpayouts");
         assertThat(cacheJson.path("departureMonth").asText()).isEqualTo("2026-04");
+        assertThat(cacheJson.path("departureDateFrom").asText()).isEqualTo("2026-04-10");
+        assertThat(cacheJson.path("departureDateTo").asText()).isEqualTo("2026-04-20");
+        assertThat(cacheJson.path("maxTransfers").asInt()).isEqualTo(1);
         assertThat(cacheJson.path("bestKnownFare").decimalValue()).isEqualByComparingTo("199.99");
         assertThat(cacheJson.path("currency").asText()).isEqualTo("USD");
         assertThat(cacheJson.path("observedAt").asText()).isEqualTo("2026-03-15T10:15:30Z");
@@ -101,7 +131,7 @@ class PricingPollerTest {
     }
 
     @Test
-    void pollRouteSkipsPersistenceWhenNoBestKnownFareIsAvailable() {
+    void pollRouteSkipsPersistenceWhenNoOffersMatchTripWindow() {
         RouteRepository routeRepository = mock(RouteRepository.class);
         PriceSnapshotRepository snapshotRepository = mock(PriceSnapshotRepository.class);
         PriceProvider provider = mock(PriceProvider.class);
@@ -110,22 +140,36 @@ class PricingPollerTest {
 
         PricingPoller poller = new PricingPoller(routeRepository, snapshotRepository, provider, cache, alertEngine, JSON_MAPPER, 300);
 
-        Route route = mock(Route.class);
-        when(route.getId()).thenReturn(UUID.randomUUID());
-        when(route.getOrigin()).thenReturn("TLV");
-        when(route.getDestination()).thenReturn("LON");
-        when(route.getCabinClass()).thenReturn("ECONOMY");
-        when(route.getCurrency()).thenReturn("USD");
-        when(route.getDepartureMonth()).thenReturn(YearMonth.of(2026, 4));
+        Route route = Route.create(
+                "TLV",
+                "LON",
+                "ECONOMY",
+                "USD",
+                YearMonth.of(2026, 4),
+                LocalDate.of(2026, 4, 10),
+                LocalDate.of(2026, 4, 20),
+                0
+        );
+        ReflectionTestUtils.setField(route, "id", UUID.randomUUID());
 
         when(provider.name()).thenReturn("travelpayouts");
         when(provider.fetchMarketSnapshot(any(PriceProvider.PriceRequest.class))).thenReturn(
                 new PriceProvider.MarketSnapshot(
-                        null,
+                        new BigDecimal("149.99"),
                         "USD",
                         Instant.parse("2026-03-15T10:15:30Z"),
                         YearMonth.of(2026, 4),
-                        List.of(),
+                        List.of(
+                                new PriceProvider.PriceOffer(
+                                        new BigDecimal("149.99"),
+                                        "USD",
+                                        OffsetDateTime.parse("2026-04-14T09:00:00Z"),
+                                        null,
+                                        2,
+                                        "LY",
+                                        "/search/no-match"
+                                )
+                        ),
                         "{\"data\":[]}",
                         true
                 )

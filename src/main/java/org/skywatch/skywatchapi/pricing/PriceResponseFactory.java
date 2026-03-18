@@ -31,6 +31,9 @@ public class PriceResponseFactory {
         return new LatestPriceResponse(
                 route.getId(),
                 route.getDepartureMonth().toString(),
+                route.getDepartureDateFrom(),
+                route.getDepartureDateTo(),
+                route.getMaxTransfers(),
                 snapshot.getProvider(),
                 snapshot.getPriceAmount(),
                 snapshot.getCurrency(),
@@ -43,6 +46,9 @@ public class PriceResponseFactory {
         return new LatestPriceResponse(
                 route.getId(),
                 route.getDepartureMonth().toString(),
+                route.getDepartureDateFrom(),
+                route.getDepartureDateTo(),
+                route.getMaxTransfers(),
                 text(root, "provider"),
                 firstPresentDecimal(root, "bestKnownFare", "amount"),
                 text(root, "currency"),
@@ -52,12 +58,15 @@ public class PriceResponseFactory {
 
     public PriceHistoryEntryResponse toHistoryEntry(Route route, PriceSnapshot snapshot, boolean includeRaw) {
         JsonNode rawJson = readJson(snapshot.getRaw());
-        List<PriceOfferResponse> offers = extractOffers(snapshot, rawJson);
+        List<PriceOfferResponse> offers = extractOffers(route, snapshot, rawJson);
 
         return new PriceHistoryEntryResponse(
                 snapshot.getId(),
                 route.getId(),
                 route.getDepartureMonth().toString(),
+                route.getDepartureDateFrom(),
+                route.getDepartureDateTo(),
+                route.getMaxTransfers(),
                 snapshot.getProvider(),
                 snapshot.getPriceAmount(),
                 snapshot.getCurrency(),
@@ -68,13 +77,14 @@ public class PriceResponseFactory {
         );
     }
 
-    private List<PriceOfferResponse> extractOffers(PriceSnapshot snapshot, JsonNode rawJson) {
+    private List<PriceOfferResponse> extractOffers(Route route, PriceSnapshot snapshot, JsonNode rawJson) {
         List<PriceOfferResponse> offers = switch (snapshot.getProvider()) {
             case "travelpayouts" -> extractTravelpayoutsOffers(snapshot, rawJson);
             default -> extractStubOffers(snapshot, rawJson);
         };
 
         return offers.stream()
+                .filter(offer -> route.matchesOffer(offer.departureAt(), offer.transfers()))
                 .sorted(Comparator.comparing(
                         PriceOfferResponse::price,
                         Comparator.nullsLast(BigDecimal::compareTo)
