@@ -1,21 +1,29 @@
 package org.skywatch.skywatchapi.pricing.provider.travelpayouts;
 
+import org.skywatch.skywatchapi.pricing.provider.PriceProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.time.Instant;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 @Component
@@ -25,7 +33,7 @@ public class TravelpayoutsDataClient {
     private static final String PROVIDER_NAME = "travelpayouts";
     private static final String PRICES_FOR_DATES_PATH = "/aviasales/v3/prices_for_dates";
     private static final String ACCEPT_ENCODING_VALUE = "gzip, deflate";
-    private static final int DEFAULT_LIMIT = 30;
+    private static final int DEFAULT_LIMIT = 1000;
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
@@ -46,23 +54,12 @@ public class TravelpayoutsDataClient {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
     }
 
-    public TravelpayoutsMarketSnapshot fetchMonthlyMarketSnapshot(TravelpayoutsMonthlyFareQuery query) {
+    public TravelpayoutsMarketSnapshot fetchMarketSnapshot(PriceProvider.PriceRequest request) {
         validateConfiguration();
 
         Instant observedAt = Instant.now();
-        String rawJson = executeRequest(query);
-        TravelpayoutsPricesForDatesResponse response = parseResponse(rawJson);
-
-        if (!response.success()) {
-            throw new TravelpayoutsResponseException("Travelpayouts returned an unsuccessful response");
-        }
-
-        List<TravelpayoutsFareOffer> offers = response.data().stream()
-                .filter(payload -> payload.price() != null && payload.departureAt() != null)
-                .map(payload -> toFareOffer(payload, response.currency(), query.currency()))
-                .toList();
-
-        BigDecimal bestKnownFare = offers.stream()
+        AggregatedOffers aggregatedOffers = aggregateOffers(request);
+        BigDecimal bestKnownFare = aggregatedOffers.offers().stream()
                 .map(TravelpayoutsFareOffer::amount)
                 .min(BigDecimal::compareTo)
                 .orElse(null);
@@ -70,12 +67,92 @@ public class TravelpayoutsDataClient {
         return new TravelpayoutsMarketSnapshot(
                 PROVIDER_NAME,
                 observedAt,
-                query.departureMonth(),
+                request.departureMonth(),
                 bestKnownFare,
-                offers,
-                rawJson,
+                aggregatedOffers.offers(),
+                aggregatedOffers.rawJson(),
                 true
         );
+    }
+
+    private AggregatedOffers aggregateOffers(PriceProvider.PriceRequest request) {
+        List<QueryWindow> queryWindows = request.tripType().isRoundTrip()
+                ? roundTripWindows(request)
+                : oneWayWindows(request);
+        String resolvedCurrency = request.currency();
+        LinkedHashMap<String, AggregatedOffer> offersByKey = new LinkedHashMap<>();
+
+        for (QueryWindow queryWindow : queryWindows) {
+            QueryResult queryResult = executeRequest(request, queryWindow);
+            if (queryResult.currency() != null && !queryResult.currency().isBlank()) {
+                resolvedCurrency = queryResult.currency().toUpperCase(Locale.ROOT);
+            }
+
+            for (TravelpayoutsPriceOfferPayload payload : queryResult.payloads()) {
+                if (payload.price() == null || payload.departureAt() == null) {
+                    continue;
+                }
+
+                TravelpayoutsFareOffer fareOffer = toFareOffer(payload, resolvedCurrency, request.currency());
+                ObjectNode normalizedOffer = normalizeOfferNode(payload, fareOffer.currency());
+                String key = offerKey(payload);
+                AggregatedOffer current = offersByKey.get(key);
+
+                if (current == null || fareOffer.amount().compareTo(current.fareOffer().amount()) < 0) {
+                    offersByKey.put(key, new AggregatedOffer(fareOffer, normalizedOffer));
+                }
+            }
+        }
+
+        List<AggregatedOffer> sortedOffers = offersByKey.values().stream()
+                .sorted(Comparator.comparing(offer -> offer.fareOffer().amount(), Comparator.nullsLast(BigDecimal::compareTo)))
+                .toList();
+
+        return new AggregatedOffers(
+                sortedOffers.stream().map(AggregatedOffer::fareOffer).toList(),
+                serializeNormalizedSnapshot(resolvedCurrency, sortedOffers)
+        );
+    }
+
+    private List<QueryWindow> oneWayWindows(PriceProvider.PriceRequest request) {
+        return request.departureMonths().stream()
+                .map(month -> new QueryWindow(month, null, true))
+                .toList();
+    }
+
+    private List<QueryWindow> roundTripWindows(PriceProvider.PriceRequest request) {
+        ArrayList<QueryWindow> windows = new ArrayList<>();
+
+        for (YearMonth departureMonth : request.departureMonths()) {
+            for (YearMonth returnMonth : request.returnMonths()) {
+                if (returnMonth.isBefore(departureMonth)) {
+                    continue;
+                }
+                windows.add(new QueryWindow(departureMonth, returnMonth, false));
+            }
+        }
+
+        return List.copyOf(windows);
+    }
+
+    private QueryResult executeRequest(PriceProvider.PriceRequest request, QueryWindow queryWindow) {
+        String rawJson = executeRequest(
+                request,
+                queryWindow.departureMonth(),
+                queryWindow.returnMonth(),
+                queryWindow.oneWay()
+        );
+        TravelpayoutsPricesForDatesResponse response = parseResponse(rawJson);
+
+        if (!response.success()) {
+            throw new TravelpayoutsResponseException("Travelpayouts returned an unsuccessful response");
+        }
+
+        List<TravelpayoutsPriceOfferPayload> payloads = response.data().stream()
+                .filter(payload -> payload.price() != null && payload.departureAt() != null)
+                .toList();
+
+        return new QueryResult(response.currency(), payloads);
     }
 
     private void validateConfiguration() {
@@ -87,23 +164,36 @@ public class TravelpayoutsDataClient {
         }
     }
 
-    private String executeRequest(TravelpayoutsMonthlyFareQuery query) {
+    private String executeRequest(
+            PriceProvider.PriceRequest request,
+            YearMonth departureMonth,
+            YearMonth returnMonth,
+            boolean oneWay
+    ) {
         try {
             String body = restClient.get()
                     .uri(uriBuilder -> {
                         var builder = uriBuilder.path(PRICES_FOR_DATES_PATH)
-                                .queryParam("origin", query.origin())
-                                .queryParam("destination", query.destination())
-                                .queryParam("departure_at", query.departureMonth())
-                                .queryParam("one_way", true)
+                                .queryParam("origin", request.origin())
+                                .queryParam("destination", request.destination())
+                                .queryParam("departure_at", departureMonth)
+                                .queryParam("one_way", oneWay)
                                 .queryParam("sorting", "price")
-                                .queryParam("currency", query.requestCurrency())
+                                .queryParam("currency", request.currency().toLowerCase(Locale.ROOT))
                                 .queryParam("limit", DEFAULT_LIMIT)
                                 .queryParam("page", 1)
-                                .queryParam("trip_class", tripClass(query.cabinClass()))
+                                .queryParam("trip_class", tripClass(request.cabinClass()))
                                 .queryParam("token", properties.getToken());
 
-                        String market = query.market() != null ? query.market() : properties.getMarket();
+                        if (returnMonth != null) {
+                            builder.queryParam("return_at", returnMonth);
+                        }
+
+                        if (request.maxTransfers() != null && request.maxTransfers() == 0) {
+                            builder.queryParam("direct", true);
+                        }
+
+                        String market = properties.getMarket();
                         if (market != null && !market.isBlank()) {
                             builder.queryParam("market", market);
                         }
@@ -147,9 +237,82 @@ public class TravelpayoutsDataClient {
                 payload.departureAt(),
                 payload.returnAt(),
                 payload.transfers(),
+                payload.returnTransfers(),
                 payload.airline(),
                 payload.expiresAt(),
                 payload.link()
+        );
+    }
+
+    private ObjectNode normalizeOfferNode(TravelpayoutsPriceOfferPayload payload, String currency) {
+        ObjectNode node = objectMapper.createObjectNode();
+        if (payload.price() != null) {
+            node.put("price", payload.price());
+        }
+        if (currency != null) {
+            node.put("currency", currency);
+        }
+        if (payload.departureAt() != null) {
+            node.put("departure_at", payload.departureAt().toString());
+        }
+        if (payload.returnAt() != null) {
+            node.put("return_at", payload.returnAt().toString());
+        }
+        if (payload.transfers() != null) {
+            node.put("transfers", payload.transfers());
+        }
+        if (payload.returnTransfers() != null) {
+            node.put("return_transfers", payload.returnTransfers());
+        }
+        if (payload.airline() != null) {
+            node.put("airline", payload.airline());
+        }
+        if (payload.originAirport() != null) {
+            node.put("origin_airport", payload.originAirport());
+        }
+        if (payload.destinationAirport() != null) {
+            node.put("destination_airport", payload.destinationAirport());
+        }
+        if (payload.duration() != null) {
+            node.put("duration", payload.duration());
+        }
+        if (payload.expiresAt() != null) {
+            node.put("expires_at", payload.expiresAt().toString());
+        }
+        if (payload.link() != null) {
+            node.put("link", payload.link());
+        }
+        return node;
+    }
+
+    private String serializeNormalizedSnapshot(String currency, List<AggregatedOffer> offers) {
+        try {
+            ArrayNode data = objectMapper.createArrayNode();
+            offers.stream()
+                    .map(AggregatedOffer::normalizedNode)
+                    .forEach(data::add);
+
+            ObjectNode snapshot = objectMapper.createObjectNode();
+            snapshot.put("success", true);
+            snapshot.put("currency", currency.toLowerCase(Locale.ROOT));
+            snapshot.set("data", data);
+            return objectMapper.writeValueAsString(snapshot);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to serialize normalized Travelpayouts snapshot", ex);
+        }
+    }
+
+    private String offerKey(TravelpayoutsPriceOfferPayload payload) {
+        if (payload.link() != null && !payload.link().isBlank()) {
+            return payload.link();
+        }
+
+        return "%s|%s|%s|%s|%s".formatted(
+                payload.departureAt(),
+                payload.returnAt(),
+                payload.price(),
+                payload.airline(),
+                payload.destinationAirport()
         );
     }
 
@@ -183,9 +346,21 @@ public class TravelpayoutsDataClient {
     }
 
     private static int tripClass(String cabinClass) {
-        return switch (cabinClass.toUpperCase()) {
+        return switch (cabinClass.toUpperCase(Locale.ROOT)) {
             case "BUSINESS", "FIRST" -> 1;
             default -> 0;
         };
+    }
+
+    private record QueryWindow(YearMonth departureMonth, YearMonth returnMonth, boolean oneWay) {
+    }
+
+    private record QueryResult(String currency, List<TravelpayoutsPriceOfferPayload> payloads) {
+    }
+
+    private record AggregatedOffer(TravelpayoutsFareOffer fareOffer, ObjectNode normalizedNode) {
+    }
+
+    private record AggregatedOffers(List<TravelpayoutsFareOffer> offers, String rawJson) {
     }
 }

@@ -25,14 +25,16 @@ public class TestPriceProviderConfig {
 
             @Override
             public MarketSnapshot fetchMarketSnapshot(PriceRequest request) {
-                OffsetDateTime departureAt = request.departureMonth()
-                        .atDay(10)
+                OffsetDateTime departureAt = request.departureDateFrom()
                         .atTime(9, 0)
                         .atOffset(ZoneOffset.UTC);
+                OffsetDateTime returnAt = request.tripType().isRoundTrip()
+                        ? request.returnDateFrom().atTime(18, 0).atOffset(ZoneOffset.UTC)
+                        : null;
 
                 List<PriceOffer> offers = List.of(
-                        new PriceOffer(new BigDecimal("199.99"), request.currency(), departureAt, null, 0, "IT", "/offers/199"),
-                        new PriceOffer(new BigDecimal("249.99"), request.currency(), departureAt.plusDays(2), null, 1, "IT", "/offers/249")
+                        new PriceOffer(new BigDecimal("199.99"), request.currency(), departureAt, returnAt, 0, request.tripType().isRoundTrip() ? 0 : null, "IT", "/offers/199"),
+                        new PriceOffer(new BigDecimal("249.99"), request.currency(), departureAt.plusDays(2), returnAt == null ? null : returnAt.plusDays(2), 1, request.tripType().isRoundTrip() ? 1 : null, "IT", "/offers/249")
                 );
 
                 return new MarketSnapshot(

@@ -30,9 +30,14 @@ public class PriceResponseFactory {
     public LatestPriceResponse fromSnapshot(Route route, PriceSnapshot snapshot) {
         return new LatestPriceResponse(
                 route.getId(),
+                route.getTripType(),
                 route.getDepartureMonth().toString(),
                 route.getDepartureDateFrom(),
                 route.getDepartureDateTo(),
+                route.getReturnDateFrom(),
+                route.getReturnDateTo(),
+                route.getMinStayDays(),
+                route.getMaxStayDays(),
                 route.getMaxTransfers(),
                 snapshot.getProvider(),
                 snapshot.getPriceAmount(),
@@ -45,9 +50,14 @@ public class PriceResponseFactory {
         JsonNode root = readJson(cachedJson);
         return new LatestPriceResponse(
                 route.getId(),
+                route.getTripType(),
                 route.getDepartureMonth().toString(),
                 route.getDepartureDateFrom(),
                 route.getDepartureDateTo(),
+                route.getReturnDateFrom(),
+                route.getReturnDateTo(),
+                route.getMinStayDays(),
+                route.getMaxStayDays(),
                 route.getMaxTransfers(),
                 text(root, "provider"),
                 firstPresentDecimal(root, "bestKnownFare", "amount"),
@@ -63,9 +73,14 @@ public class PriceResponseFactory {
         return new PriceHistoryEntryResponse(
                 snapshot.getId(),
                 route.getId(),
+                route.getTripType(),
                 route.getDepartureMonth().toString(),
                 route.getDepartureDateFrom(),
                 route.getDepartureDateTo(),
+                route.getReturnDateFrom(),
+                route.getReturnDateTo(),
+                route.getMinStayDays(),
+                route.getMaxStayDays(),
                 route.getMaxTransfers(),
                 snapshot.getProvider(),
                 snapshot.getPriceAmount(),
@@ -84,7 +99,12 @@ public class PriceResponseFactory {
         };
 
         return offers.stream()
-                .filter(offer -> route.matchesOffer(offer.departureAt(), offer.transfers()))
+                .filter(offer -> route.matchesOffer(
+                        offer.departureAt(),
+                        offer.returnAt(),
+                        offer.transfers(),
+                        offer.returnTransfers()
+                ))
                 .sorted(Comparator.comparing(
                         PriceOfferResponse::price,
                         Comparator.nullsLast(BigDecimal::compareTo)
@@ -111,6 +131,8 @@ public class PriceResponseFactory {
                         offsetDateTime(node, "departure_at"),
                         offsetDateTime(node, "return_at"),
                         integer(node, "transfers"),
+                        integer(node, "return_transfers"),
+                        stayDays(offsetDateTime(node, "departure_at"), offsetDateTime(node, "return_at")),
                         text(node, "airline"),
                         text(node, "origin_airport"),
                         text(node, "destination_airport"),
@@ -135,6 +157,8 @@ public class PriceResponseFactory {
                         offsetDateTime(node, "departureAt"),
                         offsetDateTime(node, "returnAt"),
                         integer(node, "transfers"),
+                        integer(node, "returnTransfers"),
+                        stayDays(offsetDateTime(node, "departureAt"), offsetDateTime(node, "returnAt")),
                         text(node, "airline"),
                         null,
                         null,
@@ -234,5 +258,16 @@ public class PriceResponseFactory {
     private OffsetDateTime offsetDateTime(JsonNode node, String fieldName) {
         String text = text(node, fieldName);
         return text == null ? null : OffsetDateTime.parse(text);
+    }
+
+    private Integer stayDays(OffsetDateTime departureAt, OffsetDateTime returnAt) {
+        if (departureAt == null || returnAt == null) {
+            return null;
+        }
+
+        return Math.toIntExact(java.time.temporal.ChronoUnit.DAYS.between(
+                departureAt.toLocalDate(),
+                returnAt.toLocalDate()
+        ) + 1);
     }
 }

@@ -14,6 +14,10 @@ record TravelpayoutsPriceOfferPayload(
         String airline,
         BigDecimal price,
         Integer transfers,
+        Integer returnTransfers,
+        String originAirport,
+        String destinationAirport,
+        Integer duration,
         Instant expiresAt
 ) {
 
@@ -25,6 +29,10 @@ record TravelpayoutsPriceOfferPayload(
                 text(node, "airline"),
                 decimal(node, "price"),
                 integer(node, "transfers"),
+                integer(node, "return_transfers"),
+                text(node, "origin_airport"),
+                text(node, "destination_airport"),
+                integer(node, "duration"),
                 instant(node, "expires_at")
         );
     }

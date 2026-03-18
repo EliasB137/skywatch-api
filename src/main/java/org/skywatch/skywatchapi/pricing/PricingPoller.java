@@ -66,22 +66,41 @@ public class PricingPoller {
                 route.getDestination(),
                 route.getCabinClass(),
                 route.getCurrency(),
+                route.getTripType(),
                 route.getDepartureMonth()
+                ,
+                route.getDepartureDateFrom(),
+                route.getDepartureDateTo(),
+                route.getReturnDateFrom(),
+                route.getReturnDateTo(),
+                route.getMinStayDays(),
+                route.getMaxStayDays(),
+                route.getMaxTransfers()
         );
 
         PriceProvider.MarketSnapshot marketSnapshot = provider.fetchMarketSnapshot(request);
         List<PriceProvider.PriceOffer> matchingOffers = marketSnapshot.offers().stream()
-                .filter(offer -> route.matchesOffer(offer.departureAt(), offer.transfers()))
+                .filter(offer -> route.matchesOffer(
+                        offer.departureAt(),
+                        offer.returnAt(),
+                        offer.transfers(),
+                        offer.returnTransfers()
+                ))
                 .toList();
 
         if (matchingOffers.isEmpty()) {
             log.info(
-                    "No matching fares available for routeId={} provider={} month={} window={}..{} maxTransfers={}",
+                    "No matching fares available for routeId={} provider={} tripType={} month={} departureWindow={}..{} returnWindow={}..{} stay={}..{} maxTransfers={}",
                     route.getId(),
                     provider.name(),
+                    route.getTripType(),
                     marketSnapshot.departureMonth(),
                     route.getDepartureDateFrom(),
                     route.getDepartureDateTo(),
+                    route.getReturnDateFrom(),
+                    route.getReturnDateTo(),
+                    route.getMinStayDays(),
+                    route.getMaxStayDays(),
                     route.getMaxTransfers()
             );
             return;
@@ -116,9 +135,14 @@ public class PricingPoller {
             LinkedHashMap<String, Object> latestPrice = new LinkedHashMap<>();
             latestPrice.put("routeId", route.getId());
             latestPrice.put("provider", provider.name());
+            latestPrice.put("tripType", route.getTripType().name());
             latestPrice.put("departureMonth", route.getDepartureMonth().toString());
             latestPrice.put("departureDateFrom", route.getDepartureDateFrom());
             latestPrice.put("departureDateTo", route.getDepartureDateTo());
+            latestPrice.put("returnDateFrom", route.getReturnDateFrom());
+            latestPrice.put("returnDateTo", route.getReturnDateTo());
+            latestPrice.put("minStayDays", route.getMinStayDays());
+            latestPrice.put("maxStayDays", route.getMaxStayDays());
             latestPrice.put("maxTransfers", route.getMaxTransfers());
             latestPrice.put("bestKnownFare", bestKnownFare);
             latestPrice.put("currency", marketSnapshot.currency());
