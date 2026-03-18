@@ -1,5 +1,7 @@
 package org.skywatch.skywatchapi.routes.dto;
 
+import org.skywatch.skywatchapi.routes.RouteTripType;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -10,9 +12,14 @@ public record RouteResponse(
         String destination,
         String cabinClass,
         String currency,
+        RouteTripType tripType,
         String departureMonth,
         LocalDate departureDateFrom,
         LocalDate departureDateTo,
+        LocalDate returnDateFrom,
+        LocalDate returnDateTo,
+        Integer minStayDays,
+        Integer maxStayDays,
         Integer maxTransfers,
         boolean active,
         Instant createdAt // this is used instead of date

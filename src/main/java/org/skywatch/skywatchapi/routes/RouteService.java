@@ -1,8 +1,8 @@
 package org.skywatch.skywatchapi.routes;
 
 import org.skywatch.skywatchapi.routes.dto.CreateRouteRequest;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,35 +28,53 @@ public class RouteService {
 
     @Transactional
     public Route create(CreateRouteRequest req) {
-        String origin = req.origin().toUpperCase();// normalization
+        String origin = req.origin().toUpperCase();
         String destination = req.destination().toUpperCase();
         String cabin = req.cabinClass().toUpperCase();
         String currency = req.currency().toUpperCase();
-        ResolvedTripWindow tripWindow = resolveTripWindow(
-                req.departureMonth(),
-                req.departureDateFrom(),
-                req.departureDateTo()
-        );
+        ResolvedTripWatch tripWatch = resolveTripWatch(req);
 
         if (origin.equals(destination)) {
             throw new IllegalArgumentException("origin and destination must differ");
         }
+
+        repo.findByOriginAndDestinationAndCabinClassAndCurrencyAndTripTypeAndDepartureDateFromAndDepartureDateToAndReturnDateFromAndReturnDateToAndMinStayDaysAndMaxStayDaysAndMaxTransfers(
+                        origin,
+                        destination,
+                        cabin,
+                        currency,
+                        tripWatch.tripType(),
+                        tripWatch.departureDateFrom(),
+                        tripWatch.departureDateTo(),
+                        tripWatch.returnDateFrom(),
+                        tripWatch.returnDateTo(),
+                        tripWatch.minStayDays(),
+                        tripWatch.maxStayDays(),
+                        tripWatch.maxTransfers()
+                )
+                .ifPresent(route -> {
+                    throw new IllegalStateException("route already exists");
+                });
 
         Route route = Route.create(
                 origin,
                 destination,
                 cabin,
                 currency,
-                tripWindow.departureMonth(),
-                tripWindow.departureDateFrom(),
-                tripWindow.departureDateTo(),
-                req.maxTransfers()
+                tripWatch.tripType(),
+                tripWatch.departureMonth(),
+                tripWatch.departureDateFrom(),
+                tripWatch.departureDateTo(),
+                tripWatch.returnDateFrom(),
+                tripWatch.returnDateTo(),
+                tripWatch.minStayDays(),
+                tripWatch.maxStayDays(),
+                tripWatch.maxTransfers()
         );
 
         try {
             return repo.save(route);
         } catch (DataIntegrityViolationException e) {
-            // Unique constraint hit
             throw new IllegalStateException("route already exists");
         }
     }
@@ -66,33 +84,93 @@ public class RouteService {
         return repo.findAll();
     }
 
-    private ResolvedTripWindow resolveTripWindow(
-            String requestedDepartureMonth,
-            LocalDate requestedDepartureDateFrom,
-            LocalDate requestedDepartureDateTo
-    ) {
+    private ResolvedTripWatch resolveTripWatch(CreateRouteRequest req) {
+        RouteTripType tripType = resolveTripType(req);
         YearMonth departureMonth = resolveDepartureMonth(
-                requestedDepartureMonth,
-                requestedDepartureDateFrom,
-                requestedDepartureDateTo
+                req.departureMonth(),
+                req.departureDateFrom(),
+                req.departureDateTo()
         );
-        LocalDate departureDateFrom = requestedDepartureDateFrom != null
-                ? requestedDepartureDateFrom
+        LocalDate departureDateFrom = req.departureDateFrom() != null
+                ? req.departureDateFrom()
                 : departureMonth.atDay(1);
-        LocalDate departureDateTo = requestedDepartureDateTo != null
-                ? requestedDepartureDateTo
+        LocalDate departureDateTo = req.departureDateTo() != null
+                ? req.departureDateTo()
                 : departureMonth.atEndOfMonth();
 
         if (departureDateFrom.isAfter(departureDateTo)) {
             throw new IllegalArgumentException("departureDateFrom must be on or before departureDateTo");
         }
 
-        if (!YearMonth.from(departureDateFrom).equals(departureMonth)
-                || !YearMonth.from(departureDateTo).equals(departureMonth)) {
-            throw new IllegalArgumentException("departureDateFrom and departureDateTo must stay within departureMonth");
+        if (req.departureMonth() != null && !req.departureMonth().isBlank()
+                && !YearMonth.from(departureDateFrom).equals(departureMonth)) {
+            throw new IllegalArgumentException("departureMonth must match the month of departureDateFrom");
         }
 
-        return new ResolvedTripWindow(departureMonth, departureDateFrom, departureDateTo);
+        if (!tripType.isRoundTrip()) {
+            if (req.returnDateFrom() != null || req.returnDateTo() != null || req.minStayDays() != null || req.maxStayDays() != null) {
+                throw new IllegalArgumentException("one-way routes cannot include return windows or stay constraints");
+            }
+
+            return new ResolvedTripWatch(
+                    tripType,
+                    departureMonth,
+                    departureDateFrom,
+                    departureDateTo,
+                    null,
+                    null,
+                    null,
+                    null,
+                    req.maxTransfers()
+            );
+        }
+
+        if (req.returnDateFrom() == null || req.returnDateTo() == null) {
+            throw new IllegalArgumentException("round-trip routes require returnDateFrom and returnDateTo");
+        }
+        if (req.returnDateFrom().isAfter(req.returnDateTo())) {
+            throw new IllegalArgumentException("returnDateFrom must be on or before returnDateTo");
+        }
+        if (req.returnDateTo().isBefore(departureDateFrom)) {
+            throw new IllegalArgumentException("returnDateTo must not be before departureDateFrom");
+        }
+
+        Integer minStayDays = req.minStayDays();
+        Integer maxStayDays = req.maxStayDays();
+        if ((minStayDays == null) != (maxStayDays == null)) {
+            throw new IllegalArgumentException("minStayDays and maxStayDays must be provided together");
+        }
+        if (minStayDays != null && minStayDays > maxStayDays) {
+            throw new IllegalArgumentException("minStayDays must be less than or equal to maxStayDays");
+        }
+        if (!hasValidTripCombination(departureDateFrom, departureDateTo, req.returnDateFrom(), req.returnDateTo(), minStayDays, maxStayDays)) {
+            throw new IllegalArgumentException("trip windows and stay constraints do not overlap");
+        }
+
+        return new ResolvedTripWatch(
+                tripType,
+                departureMonth,
+                departureDateFrom,
+                departureDateTo,
+                req.returnDateFrom(),
+                req.returnDateTo(),
+                minStayDays,
+                maxStayDays,
+                req.maxTransfers()
+        );
+    }
+
+    private RouteTripType resolveTripType(CreateRouteRequest req) {
+        if (req.tripType() != null) {
+            return req.tripType();
+        }
+
+        return req.returnDateFrom() != null
+                || req.returnDateTo() != null
+                || req.minStayDays() != null
+                || req.maxStayDays() != null
+                ? RouteTripType.ROUND_TRIP
+                : RouteTripType.ONE_WAY;
     }
 
     private YearMonth resolveDepartureMonth(
@@ -119,13 +197,35 @@ public class RouteService {
         return YearMonth.now(ZoneOffset.UTC).plusMonths(defaultDepartureMonthOffset);
     }
 
-    private record ResolvedTripWindow(
+    private boolean hasValidTripCombination(
+            LocalDate departureDateFrom,
+            LocalDate departureDateTo,
+            LocalDate returnDateFrom,
+            LocalDate returnDateTo,
+            Integer minStayDays,
+            Integer maxStayDays
+    ) {
+        for (LocalDate departure = departureDateFrom; !departure.isAfter(departureDateTo); departure = departure.plusDays(1)) {
+            LocalDate earliestReturn = minStayDays == null ? departure : departure.plusDays(minStayDays - 1L);
+            LocalDate latestReturn = maxStayDays == null ? returnDateTo : departure.plusDays(maxStayDays - 1L);
+
+            if (!latestReturn.isBefore(returnDateFrom) && !earliestReturn.isAfter(returnDateTo)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private record ResolvedTripWatch(
+            RouteTripType tripType,
             YearMonth departureMonth,
             LocalDate departureDateFrom,
-            LocalDate departureDateTo
+            LocalDate departureDateTo,
+            LocalDate returnDateFrom,
+            LocalDate returnDateTo,
+            Integer minStayDays,
+            Integer maxStayDays,
+            Integer maxTransfers
     ) {}
 }
-
-
-// the transactional annotation insures that all actions after that happen after all succeed or all fail
-// the service checks weather the data is okay before saving it
