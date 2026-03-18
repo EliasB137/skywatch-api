@@ -19,6 +19,7 @@ The project currently includes:
 - Flyway-managed schema migrations
 - routes API
 - scheduled price polling
+- one-way and round-trip trip-watch windows
 - PostgreSQL snapshot history
 - Redis latest-price cache
 - alert rules with cooldowns
@@ -82,6 +83,7 @@ Create route request:
   "destination": "PAR",
   "cabinClass": "ECONOMY",
   "currency": "USD",
+  "tripType": "ONE_WAY",
   "departureMonth": "2026-05",
   "departureDateFrom": "2026-05-10",
   "departureDateTo": "2026-05-20",
@@ -89,17 +91,52 @@ Create route request:
 }
 ```
 
-Route watches are trip-oriented:
+Route watches are trip-oriented. They can be either:
 
-- `departureMonth` selects the monitored month
-- `departureDateFrom` and `departureDateTo` narrow that month to the travel dates you care about
-- `maxTransfers` filters out offers with too many stops
+- `ONE_WAY`: an outbound date or outbound date window
+- `ROUND_TRIP`: an outbound window, a return window, and an optional stay-length range
+
+Exact dates are just 1-day windows:
+
+- exact departure date: `departureDateFrom = departureDateTo`
+- exact return date: `returnDateFrom = returnDateTo`
+- exact stay length: `minStayDays = maxStayDays`
+
+Round-trip example:
+
+```json
+{
+  "origin": "TLV",
+  "destination": "PAR",
+  "cabinClass": "ECONOMY",
+  "currency": "USD",
+  "tripType": "ROUND_TRIP",
+  "departureMonth": "2026-05",
+  "departureDateFrom": "2026-05-18",
+  "departureDateTo": "2026-05-20",
+  "returnDateFrom": "2026-05-21",
+  "returnDateTo": "2026-05-23",
+  "minStayDays": 4,
+  "maxStayDays": 4,
+  "maxTransfers": 1
+}
+```
+
+For a round-trip watch, SkyWatch only keeps provider-backed itineraries that satisfy all route constraints:
+
+- departure date is within the departure window
+- return date is within the return window
+- stay length is within `minStayDays..maxStayDays`
+- transfers are within `maxTransfers`
 
 Rules:
 
-- `departureMonth` is optional. If you omit it, the API defaults to the configured month offset.
-- if you omit the date window, the route watches the full resolved month
-- if you provide one or both dates, they must stay inside the resolved month
+- `departureMonth` is optional. If you omit it, the API infers it from `departureDateFrom` or `departureDateTo`, or defaults to the configured month offset if no departure dates are provided.
+- if you omit the departure date window, the route watches the full resolved month
+- if you provide `departureMonth`, it must match the month of `departureDateFrom`
+- `ONE_WAY` routes cannot include return windows or stay constraints
+- `ROUND_TRIP` routes require both `returnDateFrom` and `returnDateTo`
+- `minStayDays` and `maxStayDays` must be provided together
 - if you omit `maxTransfers`, any transfer count is allowed
 
 If you want an immediate first snapshot after creating a route, call:
@@ -134,12 +171,15 @@ Create alert request:
 
 `/prices` returns readable history entries with:
 
+- trip type
 - the monitored departure month
-- the watched travel window and stop cap
+- the watched departure and return windows
+- the stay-length rule, if it is a round trip
+- the stop cap
 - the best known fare seen at that poll
 - the top provider offers for that poll
 - full Aviasales booking URLs for Travelpayouts-backed offers
-- practical offer fields such as airports, duration, and expiry
+- practical offer fields such as airports, duration, return transfers, and stay days
 - optional raw provider JSON only when `includeRaw=true`
 
 ## Run Modes
@@ -253,7 +293,7 @@ $route = Invoke-RestMethod `
   -Uri http://localhost:8080/routes `
   -Method Post `
   -ContentType "application/json" `
-  -Body '{"origin":"TLV","destination":"PAR","cabinClass":"ECONOMY","currency":"USD","departureMonth":"2026-05","departureDateFrom":"2026-05-10","departureDateTo":"2026-05-20","maxTransfers":1}'
+  -Body '{"origin":"TLV","destination":"PAR","cabinClass":"ECONOMY","currency":"USD","tripType":"ROUND_TRIP","departureMonth":"2026-05","departureDateFrom":"2026-05-18","departureDateTo":"2026-05-20","returnDateFrom":"2026-05-21","returnDateTo":"2026-05-23","minStayDays":4,"maxStayDays":4,"maxTransfers":1}'
 
 $route.id
 ```
@@ -293,14 +333,19 @@ Example shape:
 ```json
 {
   "routeId": "....",
+  "tripType": "ROUND_TRIP",
   "monitoredDepartureMonth": "2026-05",
-  "departureDateFrom": "2026-05-10",
+  "departureDateFrom": "2026-05-18",
   "departureDateTo": "2026-05-20",
+  "returnDateFrom": "2026-05-21",
+  "returnDateTo": "2026-05-23",
+  "minStayDays": 4,
+  "maxStayDays": 4,
   "maxTransfers": 1,
   "provider": "travelpayouts",
-  "bestKnownFare": 89,
+  "bestKnownFare": 240,
   "currency": "USD",
-  "observedAt": "2026-03-18T09:49:57Z"
+  "observedAt": "2026-03-18T12:00:55Z"
 }
 ```
 
@@ -315,27 +360,35 @@ Example shape:
 ```json
 [
   {
-    "snapshotId": 4,
+    "snapshotId": 12,
     "routeId": "....",
+    "tripType": "ROUND_TRIP",
     "monitoredDepartureMonth": "2026-05",
-    "departureDateFrom": "2026-05-10",
+    "departureDateFrom": "2026-05-18",
     "departureDateTo": "2026-05-20",
+    "returnDateFrom": "2026-05-21",
+    "returnDateTo": "2026-05-23",
+    "minStayDays": 4,
+    "maxStayDays": 4,
     "maxTransfers": 1,
     "provider": "travelpayouts",
-    "bestKnownFare": 89,
+    "bestKnownFare": 240,
     "currency": "USD",
-    "observedAt": "2026-03-18T09:49:57Z",
-    "offerCount": 11,
+    "observedAt": "2026-03-18T12:00:55Z",
+    "offerCount": 1,
     "topOffers": [
       {
-        "price": 89,
+        "price": 240,
         "currency": "USD",
-        "departureAt": "2026-05-18T18:55:00+03:00",
+        "departureAt": "2026-05-20T18:55:00+03:00",
+        "returnAt": "2026-05-23T22:55:00+02:00",
         "transfers": 1,
+        "returnTransfers": 1,
+        "stayDays": 4,
         "airline": "W4",
         "originAirport": "TLV",
-        "destinationAirport": "BVA",
-        "durationMinutes": 1445,
+        "destinationAirport": "ORY",
+        "durationMinutes": 2180,
         "expiresAt": null,
         "providerLinkPath": "/search/...",
         "bookingUrl": "https://www.aviasales.com/search/..."
@@ -429,6 +482,7 @@ The project is behaving correctly when all of the following are true:
 - the app still uses scheduled polling as its core architecture
 - Travelpayouts is integrated but not the default mode
 - provider-backed offers are cached market fares, not guaranteed checkout quotes
+- round-trip matching depends on provider-backed itineraries that already include both legs; the app does not invent combinations by stitching separate outbound and return fares together
 
 ## Recommended Daily Workflow
 
@@ -436,7 +490,3 @@ The project is behaving correctly when all of the following are true:
 2. Switch to Travelpayouts mode only when you want real provider data.
 3. Use Actuator, Postgres, Redis, and outbox status to debug behavior.
 4. Run `./mvnw.cmd test` before pushing changes.
-
-## Next Good Improvement
-
-The next clean product step is to support round-trip watch constraints so users can monitor complete trip windows instead of only one-way departure ranges.
