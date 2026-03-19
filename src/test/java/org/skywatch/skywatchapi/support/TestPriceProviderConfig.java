@@ -33,8 +33,8 @@ public class TestPriceProviderConfig {
                         : null;
 
                 List<PriceOffer> offers = List.of(
-                        new PriceOffer(new BigDecimal("199.99"), request.currency(), departureAt, returnAt, 0, request.tripType().isRoundTrip() ? 0 : null, "IT", "/offers/199"),
-                        new PriceOffer(new BigDecimal("249.99"), request.currency(), departureAt.plusDays(2), returnAt == null ? null : returnAt.plusDays(2), 1, request.tripType().isRoundTrip() ? 1 : null, "IT", "/offers/249")
+                        new PriceOffer(new BigDecimal("199.99"), request.currency(), departureAt, returnAt, 0, request.tripType().isRoundTrip() ? 0 : null, request.tripType().isRoundTrip() ? 620 : 320, "IT", "/offers/199"),
+                        new PriceOffer(new BigDecimal("249.99"), request.currency(), departureAt.plusDays(2), returnAt == null ? null : returnAt.plusDays(2), 1, request.tripType().isRoundTrip() ? 1 : null, request.tripType().isRoundTrip() ? 910 : 480, "IT", "/offers/249")
                 );
 
                 return new MarketSnapshot(

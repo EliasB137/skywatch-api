@@ -12,6 +12,7 @@ public record TravelpayoutsFareOffer(
         OffsetDateTime returnDate,
         Integer transfers,
         Integer returnTransfers,
+        Integer durationMinutes,
         String airline,
         Instant expiresAt,
         String deepLink

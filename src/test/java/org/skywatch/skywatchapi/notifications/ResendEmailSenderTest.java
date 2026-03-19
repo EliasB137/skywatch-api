@@ -61,6 +61,7 @@ class ResendEmailSenderTest {
                 4,
                 0,
                 1,
+                660,
                 "TO",
                 "https://www.aviasales.com/search/test"
         );
@@ -77,6 +78,8 @@ class ResendEmailSenderTest {
                 .andExpect(content().string(containsString("Why you received this")))
                 .andExpect(content().string(containsString("2026-06-11 18:35 (TLV local time, UTC+03:00)")))
                 .andExpect(content().string(containsString("2026-06-14 06:10 (PAR local time, UTC+02:00)")))
+                .andExpect(content().string(containsString("Total itinerary duration")))
+                .andExpect(content().string(containsString("11h")))
                 .andExpect(content().string(containsString("https://www.aviasales.com/search/test")))
                 .andRespond(withSuccess("{\"id\":\"email_123\"}", MediaType.APPLICATION_JSON));
 

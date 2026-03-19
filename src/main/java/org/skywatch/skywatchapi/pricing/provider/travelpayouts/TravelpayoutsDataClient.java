@@ -238,6 +238,7 @@ public class TravelpayoutsDataClient {
                 payload.returnAt(),
                 payload.transfers(),
                 payload.returnTransfers(),
+                payload.duration(),
                 payload.airline(),
                 payload.expiresAt(),
                 payload.link()

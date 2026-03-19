@@ -100,6 +100,7 @@ public interface PriceProvider {
             OffsetDateTime returnAt,
             Integer transfers,
             Integer returnTransfers,
+            Integer durationMinutes,
             String airline,
             String deepLink
     ) {

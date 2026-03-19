@@ -89,6 +89,9 @@ public class ResendEmailSender implements NotificationSender {
         if (payload.stayDays() != null) {
             body.append("Stay days: ").append(payload.stayDays()).append('\n');
         }
+        if (payload.durationMinutes() != null) {
+            body.append(durationLabel(payload)).append(": ").append(formatDuration(payload.durationMinutes())).append('\n');
+        }
         if (payload.transfers() != null) {
             body.append("Outbound transfers: ").append(payload.transfers()).append('\n');
         }
@@ -124,6 +127,13 @@ public class ResendEmailSender implements NotificationSender {
         }
         if (payload.stayDays() != null) {
             body.append("<p><strong>Stay days:</strong> ").append(payload.stayDays()).append("</p>");
+        }
+        if (payload.durationMinutes() != null) {
+            body.append("<p><strong>")
+                    .append(durationLabel(payload))
+                    .append(":</strong> ")
+                    .append(formatDuration(payload.durationMinutes()))
+                    .append("</p>");
         }
         if (payload.transfers() != null) {
             body.append("<p><strong>Outbound transfers:</strong> ").append(payload.transfers()).append("</p>");
@@ -168,6 +178,27 @@ public class ResendEmailSender implements NotificationSender {
 
     private String formatOffset(ZoneOffset offset) {
         return "Z".equals(offset.getId()) ? "+00:00" : offset.getId();
+    }
+
+    private String durationLabel(AlertNotificationPayload payload) {
+        if (payload.tripType().isRoundTrip()) {
+            return "Total itinerary duration";
+        }
+        boolean hasConnections = (payload.transfers() != null && payload.transfers() > 0)
+                || (payload.returnTransfers() != null && payload.returnTransfers() > 0);
+        return hasConnections ? "Total travel duration" : "Flight duration";
+    }
+
+    private String formatDuration(int durationMinutes) {
+        int hours = durationMinutes / 60;
+        int minutes = durationMinutes % 60;
+        if (hours == 0) {
+            return "%dm".formatted(minutes);
+        }
+        if (minutes == 0) {
+            return "%dh".formatted(hours);
+        }
+        return "%dh %02dm".formatted(hours, minutes);
     }
 
     private record ResendSendEmailRequest(

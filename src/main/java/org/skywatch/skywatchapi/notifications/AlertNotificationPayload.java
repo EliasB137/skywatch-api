@@ -26,6 +26,7 @@ public record AlertNotificationPayload(
         Integer stayDays,
         Integer transfers,
         Integer returnTransfers,
+        Integer durationMinutes,
         String airline,
         String bookingUrl
 ) {

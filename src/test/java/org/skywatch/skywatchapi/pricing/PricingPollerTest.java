@@ -77,6 +77,7 @@ class PricingPollerTest {
                                 OffsetDateTime.parse("2026-03-14T18:00:00Z"),
                                 2,
                                 0,
+                                840,
                                 "LY",
                                 "/search/too-many-outbound-transfers"
                         ),
@@ -87,6 +88,7 @@ class PricingPollerTest {
                                 OffsetDateTime.parse("2026-03-14T18:00:00Z"),
                                 1,
                                 1,
+                                920,
                                 "LY",
                                 "/search/matching-offer"
                         ),
@@ -97,6 +99,7 @@ class PricingPollerTest {
                                 OffsetDateTime.parse("2026-03-18T18:00:00Z"),
                                 0,
                                 0,
+                                620,
                                 "LY",
                                 "/search/outside-return-window"
                         )
@@ -192,6 +195,7 @@ class PricingPollerTest {
                                         OffsetDateTime.parse("2026-03-17T18:00:00Z"),
                                         0,
                                         2,
+                                        980,
                                         "LY",
                                         "/search/no-match"
                                 )
