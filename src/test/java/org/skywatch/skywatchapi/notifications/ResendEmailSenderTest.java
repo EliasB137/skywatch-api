@@ -55,7 +55,9 @@ class ResendEmailSenderTest {
                 "USD",
                 Instant.parse("2026-03-19T10:15:30Z"),
                 OffsetDateTime.parse("2026-06-11T18:35:00+03:00"),
+                "+03:00",
                 OffsetDateTime.parse("2026-06-14T06:10:00+02:00"),
+                "+02:00",
                 4,
                 0,
                 1,
@@ -73,6 +75,8 @@ class ResendEmailSenderTest {
                 .andExpect(content().string(containsString("\"subject\":\"SkyWatch alert: TLV -> PAR at 276.00 USD\"")))
                 .andExpect(content().string(containsString("Alert threshold (your max price)")))
                 .andExpect(content().string(containsString("Why you received this")))
+                .andExpect(content().string(containsString("2026-06-11 18:35 (TLV local time, UTC+03:00)")))
+                .andExpect(content().string(containsString("2026-06-14 06:10 (PAR local time, UTC+02:00)")))
                 .andExpect(content().string(containsString("https://www.aviasales.com/search/test")))
                 .andRespond(withSuccess("{\"id\":\"email_123\"}", MediaType.APPLICATION_JSON));
 

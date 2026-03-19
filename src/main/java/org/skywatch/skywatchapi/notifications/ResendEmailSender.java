@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -13,7 +14,7 @@ import java.util.List;
 @Component
 public class ResendEmailSender implements NotificationSender {
 
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm XXX");
+    private static final DateTimeFormatter LOCAL_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final NotificationProperties props;
     private final RestClient restClient;
@@ -80,10 +81,10 @@ public class ResendEmailSender implements NotificationSender {
                 .append("Matched price: ").append(payload.price().toPlainString()).append(' ').append(payload.currency()).append('\n')
                 .append("Why you received this: ").append(payload.price().toPlainString()).append(' ').append(payload.currency())
                 .append(" is at or below your alert threshold.\n")
-                .append("Departure: ").append(format(payload.departureAt())).append('\n');
+                .append("Departure: ").append(formatLocal(payload.departureAt(), payload.departureOffset(), payload.origin())).append('\n');
 
         if (payload.returnAt() != null) {
-            body.append("Return: ").append(format(payload.returnAt())).append('\n');
+            body.append("Return: ").append(formatLocal(payload.returnAt(), payload.returnOffset(), payload.destination())).append('\n');
         }
         if (payload.stayDays() != null) {
             body.append("Stay days: ").append(payload.stayDays()).append('\n');
@@ -116,10 +117,10 @@ public class ResendEmailSender implements NotificationSender {
                 .append("<p><strong>Why you received this:</strong> ")
                 .append(payload.price().toPlainString()).append(' ').append(payload.currency())
                 .append(" is at or below your alert threshold.</p>")
-                .append("<p><strong>Departure:</strong> ").append(format(payload.departureAt())).append("</p>");
+                .append("<p><strong>Departure:</strong> ").append(formatLocal(payload.departureAt(), payload.departureOffset(), payload.origin())).append("</p>");
 
         if (payload.returnAt() != null) {
-            body.append("<p><strong>Return:</strong> ").append(format(payload.returnAt())).append("</p>");
+            body.append("<p><strong>Return:</strong> ").append(formatLocal(payload.returnAt(), payload.returnOffset(), payload.destination())).append("</p>");
         }
         if (payload.stayDays() != null) {
             body.append("<p><strong>Stay days:</strong> ").append(payload.stayDays()).append("</p>");
@@ -145,8 +146,28 @@ public class ResendEmailSender implements NotificationSender {
         return body.toString();
     }
 
-    private String format(OffsetDateTime value) {
-        return value == null ? "-" : DATE_TIME_FORMATTER.format(value);
+    private String formatLocal(OffsetDateTime value, String originalOffsetId, String routeCode) {
+        if (value == null) {
+            return "-";
+        }
+        ZoneOffset displayOffset = parseOffset(originalOffsetId, value);
+        OffsetDateTime localValue = value.withOffsetSameInstant(displayOffset);
+        return "%s (%s local time, UTC%s)".formatted(
+                LOCAL_DATE_TIME_FORMATTER.format(localValue),
+                routeCode,
+                formatOffset(displayOffset)
+        );
+    }
+
+    private ZoneOffset parseOffset(String originalOffsetId, OffsetDateTime fallbackValue) {
+        if (originalOffsetId == null || originalOffsetId.isBlank()) {
+            return fallbackValue.getOffset();
+        }
+        return ZoneOffset.of(originalOffsetId);
+    }
+
+    private String formatOffset(ZoneOffset offset) {
+        return "Z".equals(offset.getId()) ? "+00:00" : offset.getId();
     }
 
     private record ResendSendEmailRequest(

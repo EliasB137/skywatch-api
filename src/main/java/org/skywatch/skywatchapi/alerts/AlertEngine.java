@@ -65,7 +65,9 @@ public class AlertEngine {
                         snapshot.getCurrency(),
                         snapshot.getObservedAt(),
                         matchedOffer.departureAt(),
+                        offsetId(matchedOffer.departureAt()),
                         matchedOffer.returnAt(),
+                        offsetId(matchedOffer.returnAt()),
                         stayDays(matchedOffer.departureAt(), matchedOffer.returnAt()),
                         matchedOffer.transfers(),
                         matchedOffer.returnTransfers(),
@@ -103,6 +105,10 @@ public class AlertEngine {
                 departureAt.toLocalDate(),
                 returnAt.toLocalDate()
         ) + 1);
+    }
+
+    private String offsetId(OffsetDateTime value) {
+        return value == null ? null : value.getOffset().getId();
     }
 
     private String bookingUrl(String deepLink) {
