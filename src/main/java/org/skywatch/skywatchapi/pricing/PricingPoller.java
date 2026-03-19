@@ -106,10 +106,10 @@ public class PricingPoller {
             return;
         }
 
-        java.math.BigDecimal bestKnownFare = matchingOffers.stream()
-                .map(PriceProvider.PriceOffer::amount)
-                .min(java.math.BigDecimal::compareTo)
-                .orElse(null);
+        PriceProvider.PriceOffer bestMatchingOffer = matchingOffers.stream()
+                .min(java.util.Comparator.comparing(PriceProvider.PriceOffer::amount))
+                .orElseThrow();
+        java.math.BigDecimal bestKnownFare = bestMatchingOffer.amount();
 
         PriceSnapshot snapshot = PriceSnapshot.of(
                 route.getId(),
@@ -121,7 +121,7 @@ public class PricingPoller {
         );
 
         snapshotRepo.save(snapshot);
-        alertEngine.evaluate(snapshot);
+        alertEngine.evaluate(route, snapshot, bestMatchingOffer);
 
         cache.put(route.getId(), serializeLatestPrice(route, marketSnapshot, bestKnownFare), ttl);
     }

@@ -87,5 +87,8 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
         assertThat(outboxPayload).contains(rule.getId().toString());
         assertThat(outboxPayload).contains(route.getId().toString());
         assertThat(outboxPayload).contains("\"price\":\"199.99\"");
+        assertThat(outboxPayload).contains("\"origin\":\"TLV\"");
+        assertThat(outboxPayload).contains("\"destination\":\"LON\"");
+        assertThat(outboxPayload).contains("\"tripType\":\"ONE_WAY\"");
     }
 }
