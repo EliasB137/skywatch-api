@@ -12,6 +12,8 @@ import org.skywatch.skywatchapi.routes.RouteRepository;
 import org.skywatch.skywatchapi.support.IntegrationTestSupport;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -27,6 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class NotificationDeliveryIntegrationTest extends IntegrationTestSupport {
+
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
     private static HttpServer webhookServer;
     private static final AtomicInteger webhookResponseStatus = new AtomicInteger(200);
@@ -91,9 +95,10 @@ class NotificationDeliveryIntegrationTest extends IntegrationTestSupport {
         String emailRequest = receivedEmailRequests.poll(5, TimeUnit.SECONDS);
         Integer outboxCount = jdbc.queryForObject("select count(*) from notification_outbox", Integer.class);
         Integer sentCount = jdbc.queryForObject("select count(*) from notification_outbox where status = 'SENT'", Integer.class);
+        JsonNode webhookJson = JSON_MAPPER.readTree(webhookBody);
 
-        assertThat(webhookBody).contains(route.getId().toString());
-        assertThat(webhookBody).contains("\"price\":\"199.99\"");
+        assertThat(webhookJson.path("routeId").asText()).isEqualTo(route.getId().toString());
+        assertThat(webhookJson.path("price").decimalValue()).isEqualByComparingTo("199.99");
         assertThat(emailRequest).contains("\"to\":[\"delivered@resend.dev\"]");
         assertThat(emailRequest).contains("\"subject\":\"SkyWatch alert: TLV -> PAR at 199.99 USD\"");
         assertThat(outboxCount).isEqualTo(2);

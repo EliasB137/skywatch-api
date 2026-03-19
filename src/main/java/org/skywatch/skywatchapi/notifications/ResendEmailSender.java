@@ -76,8 +76,10 @@ public class ResendEmailSender implements NotificationSender {
                 .append("SkyWatch found a matching trip.\n\n")
                 .append("Route: ").append(payload.origin()).append(" -> ").append(payload.destination()).append('\n')
                 .append("Trip type: ").append(payload.tripType()).append('\n')
-                .append("Target price: ").append(payload.targetPrice().toPlainString()).append(' ').append(payload.currency()).append('\n')
+                .append("Alert threshold (your max price): ").append(payload.targetPrice().toPlainString()).append(' ').append(payload.currency()).append('\n')
                 .append("Matched price: ").append(payload.price().toPlainString()).append(' ').append(payload.currency()).append('\n')
+                .append("Why you received this: ").append(payload.price().toPlainString()).append(' ').append(payload.currency())
+                .append(" is at or below your alert threshold.\n")
                 .append("Departure: ").append(format(payload.departureAt())).append('\n');
 
         if (payload.returnAt() != null) {
@@ -96,7 +98,9 @@ public class ResendEmailSender implements NotificationSender {
             body.append("Airline: ").append(payload.airline()).append('\n');
         }
         if (payload.bookingUrl() != null) {
-            body.append("\nBooking URL: ").append(payload.bookingUrl()).append('\n');
+            body.append("\nBooking link:\n")
+                    .append(payload.bookingUrl())
+                    .append('\n');
         }
 
         return body.toString();
@@ -107,8 +111,11 @@ public class ResendEmailSender implements NotificationSender {
                 .append("<h2>SkyWatch found a matching trip</h2>")
                 .append("<p><strong>Route:</strong> ").append(payload.origin()).append(" &rarr; ").append(payload.destination()).append("</p>")
                 .append("<p><strong>Trip type:</strong> ").append(payload.tripType()).append("</p>")
-                .append("<p><strong>Target price:</strong> ").append(payload.targetPrice().toPlainString()).append(' ').append(payload.currency()).append("</p>")
+                .append("<p><strong>Alert threshold (your max price):</strong> ").append(payload.targetPrice().toPlainString()).append(' ').append(payload.currency()).append("</p>")
                 .append("<p><strong>Matched price:</strong> ").append(payload.price().toPlainString()).append(' ').append(payload.currency()).append("</p>")
+                .append("<p><strong>Why you received this:</strong> ")
+                .append(payload.price().toPlainString()).append(' ').append(payload.currency())
+                .append(" is at or below your alert threshold.</p>")
                 .append("<p><strong>Departure:</strong> ").append(format(payload.departureAt())).append("</p>");
 
         if (payload.returnAt() != null) {
@@ -127,7 +134,12 @@ public class ResendEmailSender implements NotificationSender {
             body.append("<p><strong>Airline:</strong> ").append(payload.airline()).append("</p>");
         }
         if (payload.bookingUrl() != null) {
-            body.append("<p><a href=\"").append(payload.bookingUrl()).append("\">Open booking link</a></p>");
+            body.append("<p><strong>Booking link:</strong> <a href=\"")
+                    .append(payload.bookingUrl())
+                    .append("\">Open booking link</a></p>")
+                    .append("<p><code>")
+                    .append(payload.bookingUrl())
+                    .append("</code></p>");
         }
 
         return body.toString();

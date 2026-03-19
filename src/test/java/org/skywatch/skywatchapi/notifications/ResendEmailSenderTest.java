@@ -71,6 +71,8 @@ class ResendEmailSenderTest {
                 .andExpect(content().string(containsString("\"from\":\"SkyWatch <onboarding@resend.dev>\"")))
                 .andExpect(content().string(containsString("\"to\":[\"delivered@resend.dev\"]")))
                 .andExpect(content().string(containsString("\"subject\":\"SkyWatch alert: TLV -> PAR at 276.00 USD\"")))
+                .andExpect(content().string(containsString("Alert threshold (your max price)")))
+                .andExpect(content().string(containsString("Why you received this")))
                 .andExpect(content().string(containsString("https://www.aviasales.com/search/test")))
                 .andRespond(withSuccess("{\"id\":\"email_123\"}", MediaType.APPLICATION_JSON));
 
