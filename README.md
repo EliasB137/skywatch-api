@@ -24,6 +24,7 @@ The project currently includes:
 - Redis latest-price cache
 - alert rules with cooldowns
 - notification outbox with retries and Micrometer metrics
+- webhook delivery and Resend email delivery
 - GitHub Actions CI
 - Travelpayouts provider integration
 - Testcontainers integration tests for Postgres and Redis
@@ -45,7 +46,9 @@ flowchart LR
     I --> K["notification_outbox table"]
     L["OutboxWorker"] --> K
     L --> M["WebhookSender"]
-    M --> N["External webhook"]
+    L --> N["ResendEmailSender"]
+    M --> O["External webhook"]
+    N --> P["Email inbox"]
 ```
 
 ## Main Components
@@ -53,7 +56,7 @@ flowchart LR
 - `routes`: stores monitored routes
 - `pricing`: polls providers, persists snapshots, exposes price endpoints
 - `alerts`: stores alert rules and emits alert events when thresholds are crossed
-- `notifications`: delivers queued webhook notifications with retries
+- `notifications`: delivers queued webhook and email notifications with retries
 - `pricing/provider/travelpayouts`: real provider integration
 
 ## Data Model
@@ -67,6 +70,11 @@ Main tables:
 - `alert_rules`
 - `alert_events`
 - `notification_outbox`
+
+The outbox now supports multiple channels per alert event. A single matched alert can fan out to:
+
+- `WEBHOOK`
+- `EMAIL`
 
 ## API Surface
 
@@ -160,6 +168,11 @@ Create alert request:
 }
 ```
 
+Alert rules still define only the trigger condition. Delivery channels are configured globally:
+
+- if `WEBHOOK_URL` is set, SkyWatch queues a webhook delivery
+- if Resend is enabled and configured, SkyWatch also queues an email delivery
+
 ### Prices
 
 - `GET /routes/{routeId}/prices/latest`
@@ -181,6 +194,16 @@ Create alert request:
 - full Aviasales booking URLs for Travelpayouts-backed offers
 - practical offer fields such as airports, duration, return transfers, and stay days
 - optional raw provider JSON only when `includeRaw=true`
+
+When an alert fires, the notification payload now includes the matched itinerary details:
+
+- route and trip type
+- target price and matched price
+- departure and return datetimes
+- stay days
+- transfers and return transfers
+- airline
+- booking URL
 
 ## Run Modes
 
@@ -212,6 +235,41 @@ Use this when:
 - you want to validate the integration end to end
 
 Important: even in Travelpayouts mode, the app is still a scheduled fare-monitoring backend. It is not a live booking/search UI.
+
+## Notification Channels
+
+SkyWatch can deliver alert events through one or both of these channels:
+
+- webhook
+- email via Resend
+
+The outbox worker sends every configured channel independently. If webhook succeeds but email fails, the email row is retried without losing the webhook delivery.
+
+### Webhook only
+
+Set:
+
+```text
+WEBHOOK_URL=http://host.docker.internal:8081/webhooks/skywatch
+RESEND_ENABLED=false
+```
+
+### Email only
+
+Set:
+
+```text
+WEBHOOK_URL=
+RESEND_ENABLED=true
+RESEND_API_KEY=your-resend-api-key
+RESEND_FROM_EMAIL=alerts@your-domain.com
+RESEND_FROM_NAME=SkyWatch
+RESEND_TO_EMAIL=you@example.com
+```
+
+### Webhook and email together
+
+Set both `WEBHOOK_URL` and the Resend variables. SkyWatch will queue one outbox row per channel.
 
 ## Local Development
 
@@ -246,6 +304,19 @@ $env:TRAVELPAYOUTS_MARKET = "us"
 ./mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
 
+### Run the API with Resend email alerts
+
+```powershell
+$env:POSTGRES_PASSWORD = "change-me"
+$env:WEBHOOK_URL = ""
+$env:RESEND_ENABLED = "true"
+$env:RESEND_API_KEY = "your-resend-api-key"
+$env:RESEND_FROM_EMAIL = "alerts@your-domain.com"
+$env:RESEND_FROM_NAME = "SkyWatch"
+$env:RESEND_TO_EMAIL = "you@example.com"
+./mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+```
+
 ## Docker Compose
 
 The `api` service now passes Travelpayouts configuration through to the container.
@@ -268,6 +339,10 @@ Set these values in `.env` first:
 TRAVELPAYOUTS_ENABLED=true
 TRAVELPAYOUTS_API_TOKEN=your-token
 TRAVELPAYOUTS_MARKET=us
+RESEND_ENABLED=true
+RESEND_API_KEY=your-resend-api-key
+RESEND_FROM_EMAIL=alerts@your-domain.com
+RESEND_TO_EMAIL=you@example.com
 ```
 
 Then run:
@@ -446,6 +521,7 @@ Things to watch for:
 - `PricingPoller` activity
 - `No matching fares available` messages when the provider returns offers that do not match the route constraints
 - notification retry behavior from `OutboxWorker`
+- channel-specific delivery rows in `notification_outbox`
 
 ## Testing
 
@@ -475,7 +551,7 @@ The project is behaving correctly when all of the following are true:
 - after polling, `price_snapshots` contains rows for the route
 - Redis contains `latest_price:{routeId}`
 - when an alert threshold is crossed, `alert_events` gets a new row
-- `notification_outbox` moves from `PENDING` to `SENT`
+- `notification_outbox` moves from `PENDING` to `SENT` for each configured channel
 
 ## Current Limitations
 
@@ -483,6 +559,7 @@ The project is behaving correctly when all of the following are true:
 - Travelpayouts is integrated but not the default mode
 - provider-backed offers are cached market fares, not guaranteed checkout quotes
 - round-trip matching depends on provider-backed itineraries that already include both legs; the app does not invent combinations by stitching separate outbound and return fares together
+- Resend email delivery still depends on your API key and a sender address/domain that Resend accepts for your account
 
 ## Recommended Daily Workflow
 
