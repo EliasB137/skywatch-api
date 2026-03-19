@@ -37,7 +37,8 @@ public class TravelpayoutsPriceProvider implements PriceProvider {
                         offer.returnDate(),
                         offer.transfers(),
                         offer.returnTransfers(),
-                        offer.durationMinutes(),
+                        offer.outboundDurationMinutes(),
+                        offer.returnDurationMinutes(),
                         offer.airline(),
                         offer.deepLink()
                 ))

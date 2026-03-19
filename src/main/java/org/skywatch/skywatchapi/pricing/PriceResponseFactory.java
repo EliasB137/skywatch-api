@@ -136,7 +136,8 @@ public class PriceResponseFactory {
                         text(node, "airline"),
                         text(node, "origin_airport"),
                         text(node, "destination_airport"),
-                        integer(node, "duration"),
+                        outboundDurationMinutes(node),
+                        returnDurationMinutes(node),
                         instant(node, "expires_at"),
                         text(node, "link"),
                         aviasalesBookingUrl(text(node, "link"))
@@ -162,7 +163,8 @@ public class PriceResponseFactory {
                         text(node, "airline"),
                         null,
                         null,
-                        null,
+                        integer(node, "outboundDurationMinutes"),
+                        integer(node, "returnDurationMinutes"),
                         instant(node, "expiresAt"),
                         text(node, "deepLink"),
                         text(node, "deepLink")
@@ -269,5 +271,17 @@ public class PriceResponseFactory {
                 departureAt.toLocalDate(),
                 returnAt.toLocalDate()
         ) + 1);
+    }
+
+    private Integer outboundDurationMinutes(JsonNode node) {
+        Integer outbound = integer(node, "duration_to");
+        if (outbound != null) {
+            return outbound;
+        }
+        return offsetDateTime(node, "return_at") == null ? integer(node, "duration") : null;
+    }
+
+    private Integer returnDurationMinutes(JsonNode node) {
+        return integer(node, "duration_back");
     }
 }

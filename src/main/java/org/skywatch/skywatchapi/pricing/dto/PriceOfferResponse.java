@@ -15,7 +15,8 @@ public record PriceOfferResponse(
         String airline,
         String originAirport,
         String destinationAirport,
-        Integer durationMinutes,
+        Integer outboundDurationMinutes,
+        Integer returnDurationMinutes,
         Instant expiresAt,
         String providerLinkPath,
         String bookingUrl

@@ -71,7 +71,8 @@ public class AlertEngine {
                         stayDays(matchedOffer.departureAt(), matchedOffer.returnAt()),
                         matchedOffer.transfers(),
                         matchedOffer.returnTransfers(),
-                        matchedOffer.durationMinutes(),
+                        matchedOffer.outboundDurationMinutes(),
+                        matchedOffer.returnDurationMinutes(),
                         matchedOffer.airline(),
                         bookingUrl(matchedOffer.deepLink())
                 );

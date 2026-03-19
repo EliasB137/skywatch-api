@@ -36,7 +36,7 @@ class TravelpayoutsDataClientTest {
             """;
 
     private static final String ROUND_TRIP_RESPONSE = """
-            {"data":[{"flight_number":"8230","link":"/search/TLV1204PAR1404","origin_airport":"TLV","destination_airport":"ORY","duration":660,"departure_at":"2026-04-12T15:30:00+03:00","return_at":"2026-04-14T20:10:00+02:00","airline":"W9","price":165,"transfers":0,"return_transfers":1}],"currency":"usd","success":true}
+            {"data":[{"flight_number":"8230","link":"/search/TLV1204PAR1404","origin_airport":"TLV","destination_airport":"ORY","duration":660,"duration_to":320,"duration_back":340,"departure_at":"2026-04-12T15:30:00+03:00","return_at":"2026-04-14T20:10:00+02:00","airline":"W9","price":165,"transfers":0,"return_transfers":1}],"currency":"usd","success":true}
             """;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -93,6 +93,8 @@ class TravelpayoutsDataClientTest {
         assertThat(snapshot.offers()).hasSize(1);
         assertThat(snapshot.offers().getFirst().returnDate()).isNotNull();
         assertThat(snapshot.offers().getFirst().returnTransfers()).isEqualTo(1);
+        assertThat(snapshot.offers().getFirst().outboundDurationMinutes()).isEqualTo(320);
+        assertThat(snapshot.offers().getFirst().returnDurationMinutes()).isEqualTo(340);
         assertThat(snapshot.bestKnownFare()).hasToString("165");
     }
 

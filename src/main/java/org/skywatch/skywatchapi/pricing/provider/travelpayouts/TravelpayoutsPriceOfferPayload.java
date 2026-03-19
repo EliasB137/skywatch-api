@@ -18,6 +18,8 @@ record TravelpayoutsPriceOfferPayload(
         String originAirport,
         String destinationAirport,
         Integer duration,
+        Integer outboundDuration,
+        Integer returnDuration,
         Instant expiresAt
 ) {
 
@@ -33,6 +35,8 @@ record TravelpayoutsPriceOfferPayload(
                 text(node, "origin_airport"),
                 text(node, "destination_airport"),
                 integer(node, "duration"),
+                integer(node, "duration_to"),
+                integer(node, "duration_back"),
                 instant(node, "expires_at")
         );
     }

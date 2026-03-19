@@ -89,8 +89,13 @@ public class ResendEmailSender implements NotificationSender {
         if (payload.stayDays() != null) {
             body.append("Stay days: ").append(payload.stayDays()).append('\n');
         }
-        if (payload.durationMinutes() != null) {
-            body.append(durationLabel(payload)).append(": ").append(formatDuration(payload.durationMinutes())).append('\n');
+        if (payload.outboundDurationMinutes() != null) {
+            body.append(outboundDurationLabel(payload)).append(": ")
+                    .append(formatDuration(payload.outboundDurationMinutes()))
+                    .append('\n');
+        }
+        if (payload.returnDurationMinutes() != null) {
+            body.append("Return duration: ").append(formatDuration(payload.returnDurationMinutes())).append('\n');
         }
         if (payload.transfers() != null) {
             body.append("Outbound transfers: ").append(payload.transfers()).append('\n');
@@ -128,11 +133,16 @@ public class ResendEmailSender implements NotificationSender {
         if (payload.stayDays() != null) {
             body.append("<p><strong>Stay days:</strong> ").append(payload.stayDays()).append("</p>");
         }
-        if (payload.durationMinutes() != null) {
+        if (payload.outboundDurationMinutes() != null) {
             body.append("<p><strong>")
-                    .append(durationLabel(payload))
+                    .append(outboundDurationLabel(payload))
                     .append(":</strong> ")
-                    .append(formatDuration(payload.durationMinutes()))
+                    .append(formatDuration(payload.outboundDurationMinutes()))
+                    .append("</p>");
+        }
+        if (payload.returnDurationMinutes() != null) {
+            body.append("<p><strong>Return duration:</strong> ")
+                    .append(formatDuration(payload.returnDurationMinutes()))
                     .append("</p>");
         }
         if (payload.transfers() != null) {
@@ -180,9 +190,9 @@ public class ResendEmailSender implements NotificationSender {
         return "Z".equals(offset.getId()) ? "+00:00" : offset.getId();
     }
 
-    private String durationLabel(AlertNotificationPayload payload) {
+    private String outboundDurationLabel(AlertNotificationPayload payload) {
         if (payload.tripType().isRoundTrip()) {
-            return "Total itinerary duration";
+            return "Outbound duration";
         }
         boolean hasConnections = (payload.transfers() != null && payload.transfers() > 0)
                 || (payload.returnTransfers() != null && payload.returnTransfers() > 0);
