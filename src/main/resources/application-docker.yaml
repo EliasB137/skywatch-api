@@ -56,3 +56,10 @@ skywatch:
     batch-size: 20
     max-attempts: 8
     base-backoff-seconds: 5
+    resend:
+      enabled: ${RESEND_ENABLED:false}
+      api-key: ${RESEND_API_KEY:}
+      base-url: ${RESEND_BASE_URL:https://api.resend.com}
+      from-email: ${RESEND_FROM_EMAIL:onboarding@resend.dev}
+      from-name: ${RESEND_FROM_NAME:SkyWatch}
+      to-email: ${RESEND_TO_EMAIL:}
