@@ -238,6 +238,8 @@ public class TravelpayoutsDataClient {
                 payload.returnAt(),
                 payload.transfers(),
                 payload.returnTransfers(),
+                outboundDurationMinutes(payload),
+                returnDurationMinutes(payload),
                 payload.airline(),
                 payload.expiresAt(),
                 payload.link()
@@ -275,6 +277,12 @@ public class TravelpayoutsDataClient {
         }
         if (payload.duration() != null) {
             node.put("duration", payload.duration());
+        }
+        if (payload.outboundDuration() != null) {
+            node.put("duration_to", payload.outboundDuration());
+        }
+        if (payload.returnDuration() != null) {
+            node.put("duration_back", payload.returnDuration());
         }
         if (payload.expiresAt() != null) {
             node.put("expires_at", payload.expiresAt().toString());
@@ -350,6 +358,17 @@ public class TravelpayoutsDataClient {
             case "BUSINESS", "FIRST" -> 1;
             default -> 0;
         };
+    }
+
+    private Integer outboundDurationMinutes(TravelpayoutsPriceOfferPayload payload) {
+        if (payload.outboundDuration() != null) {
+            return payload.outboundDuration();
+        }
+        return payload.returnAt() == null ? payload.duration() : null;
+    }
+
+    private Integer returnDurationMinutes(TravelpayoutsPriceOfferPayload payload) {
+        return payload.returnDuration();
     }
 
     private record QueryWindow(YearMonth departureMonth, YearMonth returnMonth, boolean oneWay) {

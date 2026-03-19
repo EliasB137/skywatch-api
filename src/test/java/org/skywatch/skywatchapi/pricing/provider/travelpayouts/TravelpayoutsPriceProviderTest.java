@@ -52,6 +52,8 @@ class TravelpayoutsPriceProviderTest {
                         OffsetDateTime.parse("2026-04-15T18:45:00+01:00"),
                         0,
                         1,
+                        320,
+                        340,
                         "FR",
                         Instant.parse("2026-03-16T10:15:30Z"),
                         "/search/example"
@@ -69,6 +71,8 @@ class TravelpayoutsPriceProviderTest {
         assertThat(snapshot.offers().getFirst().airline()).isEqualTo("FR");
         assertThat(snapshot.offers().getFirst().returnAt()).isEqualTo(OffsetDateTime.parse("2026-04-15T18:45:00+01:00"));
         assertThat(snapshot.offers().getFirst().returnTransfers()).isEqualTo(1);
+        assertThat(snapshot.offers().getFirst().outboundDurationMinutes()).isEqualTo(320);
+        assertThat(snapshot.offers().getFirst().returnDurationMinutes()).isEqualTo(340);
         assertThat(snapshot.rawJson()).isEqualTo("{\"data\":[]}");
         assertThat(snapshot.cached()).isTrue();
     }

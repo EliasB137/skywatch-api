@@ -1,17 +1,22 @@
 package org.skywatch.skywatchapi.alerts;
 
+import org.skywatch.skywatchapi.notifications.AlertNotificationPayload;
 import org.skywatch.skywatchapi.notifications.OutboxWriter;
 import org.skywatch.skywatchapi.pricing.PriceSnapshot;
+import org.skywatch.skywatchapi.pricing.provider.PriceProvider;
+import org.skywatch.skywatchapi.routes.Route;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
+import java.time.OffsetDateTime;
 
 @Service
 public class AlertEngine {
+
+    private static final String AVIASALES_BASE_URL = "https://www.aviasales.com";
 
     private final AlertRuleRepository rules;
     private final AlertEventRepository events;
@@ -27,7 +32,7 @@ public class AlertEngine {
     }
 
     @Transactional
-    public void evaluate(PriceSnapshot snapshot) {
+    public void evaluate(Route route, PriceSnapshot snapshot, PriceProvider.PriceOffer matchedOffer) {
         // 1. Fetch only relevant, active rules for this specific flight
         var applicable = rules.findByRouteIdAndActiveTrue(snapshot.getRouteId());
 
@@ -47,16 +52,32 @@ public class AlertEngine {
                 // Save the history record (the 'Event')
                 var event = events.save(AlertEvent.of(rule.getId(), snapshot.getId()));
 
-                // Prepare the "Sticky Note" (the 'Outbox Payload')
-                var payloadMap = Map.of(
-                        "ruleId", rule.getId().toString(),
-                        "routeId", rule.getRouteId().toString(),
-                        "price", snapshot.getPriceAmount().toPlainString(),
-                        "currency", snapshot.getCurrency(),
-                        "observedAt", snapshot.getObservedAt().toString()
+                AlertNotificationPayload payload = new AlertNotificationPayload(
+                        event.getId(),
+                        rule.getId(),
+                        rule.getRouteId(),
+                        route.getOrigin(),
+                        route.getDestination(),
+                        route.getCabinClass(),
+                        route.getTripType(),
+                        rule.getTargetPrice(),
+                        snapshot.getPriceAmount(),
+                        snapshot.getCurrency(),
+                        snapshot.getObservedAt(),
+                        matchedOffer.departureAt(),
+                        offsetId(matchedOffer.departureAt()),
+                        matchedOffer.returnAt(),
+                        offsetId(matchedOffer.returnAt()),
+                        stayDays(matchedOffer.departureAt(), matchedOffer.returnAt()),
+                        matchedOffer.transfers(),
+                        matchedOffer.returnTransfers(),
+                        matchedOffer.outboundDurationMinutes(),
+                        matchedOffer.returnDurationMinutes(),
+                        matchedOffer.airline(),
+                        bookingUrl(matchedOffer.deepLink())
                 );
 
-                String payloadJson = objectMapper.writeValueAsString(payloadMap);
+                String payloadJson = objectMapper.writeValueAsString(payload);
 
                 // Queue the notification for the background worker
                 outboxWriter.enqueue(event.getId(), payloadJson);
@@ -76,5 +97,32 @@ public class AlertEngine {
     private boolean isInCooldown(Instant last, int cooldownMinutes) {
         if (last == null) return false;
         return last.plus(Duration.ofMinutes(cooldownMinutes)).isAfter(Instant.now());
+    }
+
+    private Integer stayDays(OffsetDateTime departureAt, OffsetDateTime returnAt) {
+        if (departureAt == null || returnAt == null) {
+            return null;
+        }
+        return Math.toIntExact(java.time.temporal.ChronoUnit.DAYS.between(
+                departureAt.toLocalDate(),
+                returnAt.toLocalDate()
+        ) + 1);
+    }
+
+    private String offsetId(OffsetDateTime value) {
+        return value == null ? null : value.getOffset().getId();
+    }
+
+    private String bookingUrl(String deepLink) {
+        if (deepLink == null || deepLink.isBlank()) {
+            return null;
+        }
+        if (deepLink.startsWith("http://") || deepLink.startsWith("https://")) {
+            return deepLink;
+        }
+        if (deepLink.startsWith("/")) {
+            return AVIASALES_BASE_URL + deepLink;
+        }
+        return AVIASALES_BASE_URL + "/" + deepLink;
     }
 }

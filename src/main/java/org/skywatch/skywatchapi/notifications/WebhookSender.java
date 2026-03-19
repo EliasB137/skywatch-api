@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 @Component
-public class WebhookSender {
+public class WebhookSender implements NotificationSender {
 
     // sends HTTP requests
     private final RestClient rest;
@@ -13,11 +13,17 @@ public class WebhookSender {
     // holds the webhook url
     private final NotificationProperties props;
 
-    public WebhookSender(NotificationProperties props) {
+    public WebhookSender(NotificationProperties props, RestClient.Builder restClientBuilder) {
         this.props = props;
-        this.rest = RestClient.create();
+        this.rest = restClientBuilder.build();
     }
 
+    @Override
+    public NotificationChannel channel() {
+        return NotificationChannel.WEBHOOK;
+    }
+
+    @Override
     public void send(String payload) {
         // safety check
         if (props.webhookUrl() == null || props.webhookUrl().isBlank()) {

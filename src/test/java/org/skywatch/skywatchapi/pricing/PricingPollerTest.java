@@ -24,6 +24,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -76,6 +77,8 @@ class PricingPollerTest {
                                 OffsetDateTime.parse("2026-03-14T18:00:00Z"),
                                 2,
                                 0,
+                                420,
+                                420,
                                 "LY",
                                 "/search/too-many-outbound-transfers"
                         ),
@@ -86,6 +89,8 @@ class PricingPollerTest {
                                 OffsetDateTime.parse("2026-03-14T18:00:00Z"),
                                 1,
                                 1,
+                                440,
+                                480,
                                 "LY",
                                 "/search/matching-offer"
                         ),
@@ -96,6 +101,8 @@ class PricingPollerTest {
                                 OffsetDateTime.parse("2026-03-18T18:00:00Z"),
                                 0,
                                 0,
+                                300,
+                                320,
                                 "LY",
                                 "/search/outside-return-window"
                         )
@@ -119,7 +126,7 @@ class PricingPollerTest {
         assertThat(saved.getObservedAt()).isEqualTo(observedAt);
         assertThat(saved.getRaw()).isEqualTo("{\"data\":[]}");
 
-        verify(alertEngine).evaluate(saved);
+        verify(alertEngine).evaluate(same(route), same(saved), same(marketSnapshot.offers().get(1)));
         ArgumentCaptor<String> cacheJsonCaptor = ArgumentCaptor.forClass(String.class);
         verify(cache).put(eq(routeId), cacheJsonCaptor.capture(), eq(Duration.ofSeconds(300)));
 
@@ -191,6 +198,8 @@ class PricingPollerTest {
                                         OffsetDateTime.parse("2026-03-17T18:00:00Z"),
                                         0,
                                         2,
+                                        460,
+                                        520,
                                         "LY",
                                         "/search/no-match"
                                 )
@@ -203,7 +212,7 @@ class PricingPollerTest {
         poller.pollRoute(route);
 
         verify(snapshotRepository, never()).save(any());
-        verify(alertEngine, never()).evaluate(any());
+        verify(alertEngine, never()).evaluate(any(), any(), any());
         verify(cache, never()).put(any(), any(), any());
     }
 }

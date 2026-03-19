@@ -84,8 +84,12 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
 
         assertThat(outboxCount).isEqualTo(1);
         assertThat(outboxStatus).isEqualTo("PENDING");
-        assertThat(outboxPayload).contains(rule.getId().toString());
-        assertThat(outboxPayload).contains(route.getId().toString());
-        assertThat(outboxPayload).contains("\"price\":\"199.99\"");
+        JsonNode outboxJson = JSON_MAPPER.readTree(outboxPayload);
+        assertThat(outboxJson.path("ruleId").asText()).isEqualTo(rule.getId().toString());
+        assertThat(outboxJson.path("routeId").asText()).isEqualTo(route.getId().toString());
+        assertThat(outboxJson.path("price").decimalValue()).isEqualByComparingTo("199.99");
+        assertThat(outboxJson.path("origin").asText()).isEqualTo("TLV");
+        assertThat(outboxJson.path("destination").asText()).isEqualTo("LON");
+        assertThat(outboxJson.path("tripType").asText()).isEqualTo("ONE_WAY");
     }
 }

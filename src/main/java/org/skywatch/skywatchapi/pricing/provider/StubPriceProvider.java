@@ -82,9 +82,19 @@ public class StubPriceProvider implements PriceProvider {
                 returnAt,
                 outboundTransfers,
                 request.tripType().isRoundTrip() ? returnTransfers : null,
+                estimateOutboundDurationMinutes(outboundTransfers),
+                request.tripType().isRoundTrip() ? estimateReturnDurationMinutes(returnTransfers) : null,
                 airline,
                 "/stub/offers/" + ThreadLocalRandom.current().nextInt(1000, 9999)
         );
+    }
+
+    private Integer estimateOutboundDurationMinutes(Integer outboundTransfers) {
+        return outboundTransfers != null && outboundTransfers > 0 ? 520 : 305;
+    }
+
+    private Integer estimateReturnDurationMinutes(Integer returnTransfers) {
+        return returnTransfers != null && returnTransfers > 0 ? 560 : 320;
     }
 
     private OffsetDateTime resolveReturnAt(PriceRequest request, OffsetDateTime departureAt, int fallbackStayDays) {

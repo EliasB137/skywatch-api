@@ -9,12 +9,15 @@ import org.springframework.stereotype.Component;
 import java.sql.ResultSet;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Component
 public class OutboxWorker {
 
     private final JdbcTemplate jdbc; // talks to the database
-    private final WebhookSender sender;// delivery of message
+    private final Map<NotificationChannel, NotificationSender> senders;// delivery of message
     private final NotificationProperties props;// holds the settings
 
     // these are to keep track of everything
@@ -22,9 +25,9 @@ public class OutboxWorker {
     private final Counter failed;
     private final Counter dead;
 
-    public OutboxWorker(JdbcTemplate jdbc, WebhookSender sender, NotificationProperties props, MeterRegistry registry) {
+    public OutboxWorker(JdbcTemplate jdbc, List<NotificationSender> senders, NotificationProperties props, MeterRegistry registry) {
         this.jdbc = jdbc;
-        this.sender = sender;
+        this.senders = senders.stream().collect(Collectors.toMap(NotificationSender::channel, Function.identity()));
         this.props = props;
 
         this.sent = registry.counter("skywatch_notifications_sent_total");
@@ -35,7 +38,7 @@ public class OutboxWorker {
     @Scheduled(fixedDelayString = "PT5S") // this tells spring boot to run the method automatically 5 secs
     public void drain() {
         List<OutboxRow> batch = jdbc.query("""
-        select id, payload, attempts
+        select id, channel, payload, attempts
         from notification_outbox
         where status = 'PENDING'
           and next_attempt_at <= now()
@@ -45,6 +48,10 @@ public class OutboxWorker {
 
         for (OutboxRow r : batch) {
             try {
+                NotificationSender sender = senders.get(r.channel());
+                if (sender == null) {
+                    throw new IllegalStateException("No sender registered for channel " + r.channel());
+                }
                 sender.send(r.payload());
 
                 jdbc.update("""
@@ -93,12 +100,13 @@ public class OutboxWorker {
     private OutboxRow map(ResultSet rs) throws java.sql.SQLException {
         return new OutboxRow(
                 rs.getLong("id"),
+                NotificationChannel.valueOf(rs.getString("channel")),
                 rs.getString("payload"),
                 rs.getInt("attempts")
         );
     }
 
-    private record OutboxRow(long id, String payload, int attempts) {}
+    private record OutboxRow(long id, NotificationChannel channel, String payload, int attempts) {}
 }
 
 

@@ -49,7 +49,8 @@ class PriceResponseFactoryTest {
                       "airline": "W4",
                       "origin_airport": "TLV",
                       "destination_airport": "ORY",
-                      "duration": 845,
+                      "duration_to": 345,
+                      "duration_back": 500,
                       "transfers": 2,
                       "return_transfers": 0,
                       "departure_at": "2026-04-12T11:15:00+03:00",
@@ -61,7 +62,8 @@ class PriceResponseFactoryTest {
                       "airline": "W4",
                       "origin_airport": "TLV",
                       "destination_airport": "ORY",
-                      "duration": 845,
+                      "duration_to": 345,
+                      "duration_back": 500,
                       "transfers": 1,
                       "return_transfers": 1,
                       "departure_at": "2026-04-13T11:15:00+03:00",
@@ -103,7 +105,8 @@ class PriceResponseFactoryTest {
         assertThat(response.topOffers().getFirst().airline()).isEqualTo("W4");
         assertThat(response.topOffers().getFirst().originAirport()).isEqualTo("TLV");
         assertThat(response.topOffers().getFirst().destinationAirport()).isEqualTo("ORY");
-        assertThat(response.topOffers().getFirst().durationMinutes()).isEqualTo(845);
+        assertThat(response.topOffers().getFirst().outboundDurationMinutes()).isEqualTo(345);
+        assertThat(response.topOffers().getFirst().returnDurationMinutes()).isEqualTo(500);
         assertThat(response.topOffers().getFirst().returnTransfers()).isEqualTo(1);
         assertThat(response.topOffers().getFirst().stayDays()).isEqualTo(3);
         assertThat(response.topOffers().getFirst().expiresAt()).isEqualTo(Instant.parse("2026-03-16T17:24:28Z"));
