@@ -18,6 +18,7 @@ The project currently includes:
 - Docker Compose for PostgreSQL, Redis, and the API
 - Flyway-managed schema migrations
 - routes API
+- route pause, resume, delete, and active filtering
 - scheduled price polling
 - one-way and round-trip trip-watch windows
 - PostgreSQL snapshot history
@@ -82,6 +83,11 @@ The outbox now supports multiple channels per alert event. A single matched aler
 
 - `POST /routes`
 - `GET /routes`
+- `GET /routes?active=true`
+- `GET /routes?active=false`
+- `POST /routes/{routeId}/pause`
+- `POST /routes/{routeId}/resume`
+- `DELETE /routes/{routeId}`
 
 Create route request:
 
@@ -152,6 +158,13 @@ If you want an immediate first snapshot after creating a route, call:
 ```powershell
 Invoke-RestMethod -Uri "http://localhost:8080/routes/<route-id>/prices/poll" -Method Post
 ```
+
+Route lifecycle endpoints let you control existing watches without mutating their trip constraints in place:
+
+- `POST /routes/{routeId}/pause`: keeps the route and its history, but stops scheduled polling for that route
+- `POST /routes/{routeId}/resume`: reactivates a paused route so the scheduler can pick it up again
+- `DELETE /routes/{routeId}`: removes the route, its snapshots, and its alert rules completely
+- `GET /routes?active=true|false`: filters the route list by lifecycle state
 
 ### Alerts
 
