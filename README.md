@@ -18,6 +18,7 @@ The project currently includes:
 - Docker Compose for PostgreSQL, Redis, and the API
 - Flyway-managed schema migrations
 - routes API
+- route pause, resume, delete, and active filtering
 - scheduled price polling
 - one-way and round-trip trip-watch windows
 - PostgreSQL snapshot history
@@ -35,20 +36,82 @@ Important: the default runtime still uses the stub price provider. Travelpayouts
 
 ```mermaid
 flowchart LR
-    A["RouteController"] --> B["RouteService"]
-    B --> C["routes table"]
-    D["PricingPoller"] --> E["PriceProvider"]
-    E --> F["StubPriceProvider or TravelpayoutsPriceProvider"]
-    D --> G["price_snapshots table"]
-    D --> H["LatestPriceCache (Redis)"]
-    D --> I["AlertEngine"]
-    I --> J["alert_events table"]
-    I --> K["notification_outbox table"]
-    L["OutboxWorker"] --> K
-    L --> M["WebhookSender"]
-    L --> N["ResendEmailSender"]
-    M --> O["External webhook"]
-    N --> P["Email inbox"]
+    U["User or Postman"] --> RC["RouteController"]
+    U --> AC["AlertController"]
+    U --> PC["PriceController"]
+
+    RC --> RS["RouteService"]
+    RS --> R["routes table"]
+    AC --> AR["alert_rules table"]
+
+    PC --> PP["PricingPoller (manual poll)"]
+    S["Scheduler"] --> PP
+    PP --> PR["PriceProvider"]
+    PR --> SRC["StubPriceProvider or TravelpayoutsPriceProvider"]
+    PP --> PS["price_snapshots table"]
+    PP --> REDIS["LatestPriceCache (Redis)"]
+    PP --> AE["AlertEngine"]
+
+    AE --> EV["alert_events table"]
+    AE --> OB["notification_outbox table"]
+
+    OW["OutboxWorker"] --> OB
+    OW --> WH["WebhookSender"]
+    OW --> EM["ResendEmailSender"]
+    WH --> HOOK["External webhook"]
+    EM --> MAIL["Email inbox"]
+```
+
+This is the high-level component map:
+
+- controllers accept route, alert, and price requests
+- `RouteService` owns trip-watch creation and lifecycle state
+- `PricingPoller` can run either from the scheduler or from `POST /routes/{routeId}/prices/poll`
+- only active routes are polled
+- matched alerts are written to the outbox, then delivered by channel-specific senders
+
+## End-to-End Flow
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Scheduler
+    participant Routes as RouteController/RouteService
+    participant Alerts as AlertController
+    participant Poller as PricingPoller
+    participant Provider as PriceProvider
+    participant DB as PostgreSQL
+    participant Cache as Redis
+    participant Engine as AlertEngine
+    participant Outbox as OutboxWorker
+    participant Email as ResendEmailSender
+    participant Webhook as WebhookSender
+
+    User->>Routes: POST /routes
+    Routes->>DB: save route watch
+    User->>Alerts: POST /routes/{routeId}/alerts
+    Alerts->>DB: save alert rule
+
+    alt manual poll
+        User->>Poller: POST /routes/{routeId}/prices/poll
+    else scheduled poll
+        Scheduler->>Poller: fixed-delay poll tick
+        Poller->>DB: load active routes
+    end
+
+    Poller->>Provider: fetch market snapshot
+    Provider-->>Poller: provider offers
+    Poller->>DB: save price snapshot
+    Poller->>Cache: update latest_price:{routeId}
+    Poller->>Engine: evaluate matching alerts
+    Engine->>DB: save alert_events
+    Engine->>DB: enqueue notification_outbox rows
+
+    Outbox->>DB: claim pending deliveries
+    Outbox->>Email: send email if enabled
+    Outbox->>Webhook: send webhook if configured
+    Email-->>Outbox: SENT or retry
+    Webhook-->>Outbox: SENT or retry
 ```
 
 ## Main Components
@@ -82,6 +145,11 @@ The outbox now supports multiple channels per alert event. A single matched aler
 
 - `POST /routes`
 - `GET /routes`
+- `GET /routes?active=true`
+- `GET /routes?active=false`
+- `POST /routes/{routeId}/pause`
+- `POST /routes/{routeId}/resume`
+- `DELETE /routes/{routeId}`
 
 Create route request:
 
@@ -153,6 +221,15 @@ If you want an immediate first snapshot after creating a route, call:
 Invoke-RestMethod -Uri "http://localhost:8080/routes/<route-id>/prices/poll" -Method Post
 ```
 
+Route lifecycle endpoints let you control existing watches without mutating their trip constraints in place:
+
+- `POST /routes/{routeId}/pause`: keeps the route and its history, but stops scheduled polling for that route
+- `POST /routes/{routeId}/resume`: reactivates a paused route so the scheduler can pick it up again
+- `DELETE /routes/{routeId}`: removes the route, its snapshots, and its alert rules completely
+- `GET /routes?active=true|false`: filters the route list by lifecycle state
+
+Paused routes still exist in PostgreSQL and still show up in history lookups, but the scheduler skips them until they are resumed.
+
 ### Alerts
 
 - `POST /routes/{routeId}/alerts`
@@ -192,7 +269,7 @@ Alert rules still define only the trigger condition. Delivery channels are confi
 - the best known fare seen at that poll
 - the top provider offers for that poll
 - full Aviasales booking URLs for Travelpayouts-backed offers
-- practical offer fields such as airports, duration, return transfers, and stay days
+- practical offer fields such as airports, outbound and return durations, return transfers, and stay days
 - optional raw provider JSON only when `includeRaw=true`
 
 When an alert fires, the notification payload now includes the matched itinerary details:
@@ -202,8 +279,10 @@ When an alert fires, the notification payload now includes the matched itinerary
 - departure and return datetimes
 - stay days
 - transfers and return transfers
+- outbound and return durations
 - airline
 - booking URL
+- local itinerary times in the email layout
 
 ## Run Modes
 
@@ -463,7 +542,8 @@ Example shape:
         "airline": "W4",
         "originAirport": "TLV",
         "destinationAirport": "ORY",
-        "durationMinutes": 2180,
+        "outboundDurationMinutes": 880,
+        "returnDurationMinutes": 1300,
         "expiresAt": null,
         "providerLinkPath": "/search/...",
         "bookingUrl": "https://www.aviasales.com/search/..."

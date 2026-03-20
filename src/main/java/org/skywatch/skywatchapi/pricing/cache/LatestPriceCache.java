@@ -29,6 +29,10 @@ public class LatestPriceCache {
     public String get(UUID routeId) {
         return redis.opsForValue().get(key(routeId));
     }
+
+    public void evict(UUID routeId) {
+        redis.delete(key(routeId));
+    }
 }
 
 // reddis caches the most resent price of a current route which is the most important info

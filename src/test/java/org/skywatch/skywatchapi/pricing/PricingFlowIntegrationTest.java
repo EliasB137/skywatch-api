@@ -7,6 +7,7 @@ import org.skywatch.skywatchapi.alerts.AlertRuleRepository;
 import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.routes.Route;
 import org.skywatch.skywatchapi.routes.RouteRepository;
+import org.skywatch.skywatchapi.routes.RouteService;
 import org.skywatch.skywatchapi.support.IntegrationTestSupport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,6 +26,9 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
 
     @org.springframework.beans.factory.annotation.Autowired
     private RouteRepository routeRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private RouteService routeService;
 
     @org.springframework.beans.factory.annotation.Autowired
     private PriceSnapshotRepository priceSnapshotRepository;
@@ -91,5 +95,41 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
         assertThat(outboxJson.path("origin").asText()).isEqualTo("TLV");
         assertThat(outboxJson.path("destination").asText()).isEqualTo("LON");
         assertThat(outboxJson.path("tripType").asText()).isEqualTo("ONE_WAY");
+    }
+
+    @Test
+    void deletingRouteRemovesDependentAlertsSnapshotsAndOutboxRows() {
+        Route route = routeRepository.save(Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 6)));
+        AlertRule rule = alertRuleRepository.save(AlertRule.create(route.getId(), new BigDecimal("250.00"), "USD", 30));
+
+        pricingPoller.pollRoute(route);
+
+        Long snapshotId = priceSnapshotRepository.findTopByRouteIdOrderByObservedAtDesc(route.getId())
+                .map(PriceSnapshot::getId)
+                .orElseThrow();
+        Long alertEventId = alertEventRepository.findByRuleIdAndSnapshotId(rule.getId(), snapshotId)
+                .map(event -> event.getId())
+                .orElseThrow();
+
+        routeService.delete(route.getId());
+
+        assertThat(routeRepository.findById(route.getId())).isEmpty();
+        assertThat(priceSnapshotRepository.findTopByRouteIdOrderByObservedAtDesc(route.getId())).isEmpty();
+        assertThat(alertRuleRepository.findById(rule.getId())).isEmpty();
+        assertThat(latestPriceCache.get(route.getId())).isNull();
+
+        Integer alertEventCount = jdbc.queryForObject(
+                "select count(*) from alert_events where id = ?",
+                Integer.class,
+                alertEventId
+        );
+        Integer outboxCount = jdbc.queryForObject(
+                "select count(*) from notification_outbox where alert_event_id = ?",
+                Integer.class,
+                alertEventId
+        );
+
+        assertThat(alertEventCount).isZero();
+        assertThat(outboxCount).isZero();
     }
 }

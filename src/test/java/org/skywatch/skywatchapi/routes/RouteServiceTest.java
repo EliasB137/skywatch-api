@@ -1,18 +1,25 @@
 package org.skywatch.skywatchapi.routes;
 
 import org.junit.jupiter.api.Test;
+import org.skywatch.skywatchapi.alerts.AlertRuleRepository;
+import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.routes.dto.CreateRouteRequest;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class RouteServiceTest {
@@ -20,9 +27,11 @@ class RouteServiceTest {
     @Test
     void createUsesExplicitDepartureMonthWhenProvided() {
         RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
         stubDuplicateLookup(repository);
         when(repository.save(any(Route.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        RouteService service = new RouteService(repository, 1);
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
 
         Route route = service.create(new CreateRouteRequest(
                 "tlv", "par", "economy", "usd",
@@ -52,9 +61,11 @@ class RouteServiceTest {
     @Test
     void createDefaultsDepartureMonthFromConfiguredOffsetWhenMissing() {
         RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
         stubDuplicateLookup(repository);
         when(repository.save(any(Route.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        RouteService service = new RouteService(repository, 2);
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 2);
 
         Route route = service.create(new CreateRouteRequest(
                 "jfk", "lon", "economy", "usd",
@@ -76,9 +87,11 @@ class RouteServiceTest {
     @Test
     void createUsesExplicitOneWayTripWindowAndTransferCap() {
         RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
         stubDuplicateLookup(repository);
         when(repository.save(any(Route.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        RouteService service = new RouteService(repository, 1);
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
 
         Route route = service.create(new CreateRouteRequest(
                 "tlv", "par", "economy", "usd",
@@ -101,9 +114,11 @@ class RouteServiceTest {
     @Test
     void createBuildsRoundTripWindowsAndStayRange() {
         RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
         stubDuplicateLookup(repository);
         when(repository.save(any(Route.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        RouteService service = new RouteService(repository, 1);
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
 
         Route route = service.create(new CreateRouteRequest(
                 "tlv", "par", "economy", "usd",
@@ -132,8 +147,10 @@ class RouteServiceTest {
     @Test
     void createRejectsImpossibleRoundTripConstraints() {
         RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
         stubDuplicateLookup(repository);
-        RouteService service = new RouteService(repository, 1);
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
 
         assertThatThrownBy(() -> service.create(new CreateRouteRequest(
                 "tlv", "par", "economy", "usd",
@@ -148,6 +165,95 @@ class RouteServiceTest {
                 1
         ))).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("do not overlap");
+    }
+
+    @Test
+    void listReturnsOnlyRoutesMatchingActiveFilter() {
+        RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
+        Route activeRoute = Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 5));
+        Route inactiveRoute = Route.create("JFK", "LON", "ECONOMY", "USD", YearMonth.of(2026, 6));
+        inactiveRoute.pause();
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
+
+        when(repository.findByActive(true)).thenReturn(List.of(activeRoute));
+        when(repository.findByActive(false)).thenReturn(List.of(inactiveRoute));
+
+        assertThat(service.list(true)).containsExactly(activeRoute);
+        assertThat(service.list(false)).containsExactly(inactiveRoute);
+    }
+
+    @Test
+    void pauseMarksRouteInactive() {
+        RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
+        Route route = Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 5));
+        UUID routeId = UUID.randomUUID();
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
+
+        when(repository.findById(routeId)).thenReturn(Optional.of(route));
+        when(repository.save(route)).thenReturn(route);
+
+        Route paused = service.pause(routeId);
+
+        assertThat(paused.isActive()).isFalse();
+        verify(repository).save(route);
+    }
+
+    @Test
+    void resumeMarksRouteActive() {
+        RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
+        Route route = Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 5));
+        route.pause();
+        UUID routeId = UUID.randomUUID();
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
+
+        when(repository.findById(routeId)).thenReturn(Optional.of(route));
+        when(repository.save(route)).thenReturn(route);
+
+        Route resumed = service.resume(routeId);
+
+        assertThat(resumed.isActive()).isTrue();
+        verify(repository).save(route);
+    }
+
+    @Test
+    void deleteRemovesExistingRoute() {
+        RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
+        Route route = Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 5));
+        UUID routeId = UUID.randomUUID();
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
+
+        when(repository.findById(routeId)).thenReturn(Optional.of(route));
+
+        service.delete(routeId);
+
+        verify(alertRules).deleteByRouteId(routeId);
+        verify(repository).deleteById(routeId);
+        verify(repository).flush();
+        verify(latestPriceCache).evict(routeId);
+    }
+
+    @Test
+    void pauseThrowsWhenRouteDoesNotExist() {
+        RouteRepository repository = mock(RouteRepository.class);
+        AlertRuleRepository alertRules = mock(AlertRuleRepository.class);
+        LatestPriceCache latestPriceCache = mock(LatestPriceCache.class);
+        UUID routeId = UUID.randomUUID();
+        RouteService service = new RouteService(repository, alertRules, latestPriceCache, 1);
+
+        when(repository.findById(routeId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.pause(routeId))
+                .isInstanceOf(NoSuchElementException.class)
+                .hasMessageContaining("Route not found");
+        verify(latestPriceCache, never()).evict(routeId);
     }
 
     private void stubDuplicateLookup(RouteRepository repository) {

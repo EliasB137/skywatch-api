@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/routes")
@@ -26,8 +27,24 @@ public class RouteController {
     }
 
     @GetMapping
-    public List<RouteResponse> list() {
-        return service.list().stream().map(this::toResponse).toList();
+    public List<RouteResponse> list(@RequestParam(required = false) Boolean active) {
+        return service.list(active).stream().map(this::toResponse).toList();
+    }
+
+    @PostMapping("/{routeId}/pause")
+    public RouteResponse pause(@PathVariable UUID routeId) {
+        return toResponse(service.pause(routeId));
+    }
+
+    @PostMapping("/{routeId}/resume")
+    public RouteResponse resume(@PathVariable UUID routeId) {
+        return toResponse(service.resume(routeId));
+    }
+
+    @DeleteMapping("/{routeId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable UUID routeId) {
+        service.delete(routeId);
     }
 
     private RouteResponse toResponse(Route r) {
@@ -56,8 +73,8 @@ public class RouteController {
 // the response status annotation return 201 created instead of 200 ok to make the api easier to debug
 // the valid annotation enforces the previous annotations that we writen inside the createRouteRequest and won't even run the method
 
-// lets breakdown service.list().stream().map(this::toResponse).toList();
-// service.list() = the source that goes to the database and brings back a List<Route>.(box full of ingredients)
+// lets breakdown service.list(active).stream().map(this::toResponse).toList();
+// service.list(active) = the source that goes to the database and brings back a List<Route>.(box full of ingredients)
 // .stream() = opens the box full of ingredients onto a moving conveyer belt so that we could deal with each route as it passes
 // .map(this::toResponse) = Transformation station
 // map = mean s tot transform every item on the belt into something else
