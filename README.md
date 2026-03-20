@@ -39,7 +39,7 @@ Important: the default runtime still uses the stub price provider. Travelpayouts
 This is the alert email SkyWatch sends after a matching trip watch is found and delivered through Resend:
 
 <p align="center">
-  <img src="docs/images/skywatch-alert-email.svg" alt="SkyWatch alert email preview" width="900" />
+  <img src="docs/images/skywatch-alert-email.png" alt="SkyWatch alert email preview" width="900" />
 </p>
 
 ## Architecture
