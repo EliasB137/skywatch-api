@@ -7,7 +7,7 @@ import java.util.UUID;
 public interface AlertRuleRepository extends JpaRepository<AlertRule, UUID> {
     List<AlertRule> findByRouteIdAndActiveTrue(UUID routeId);
 
-    void deleteByRouteId(UUID routeId);
+    long deleteByRouteId(UUID routeId);
 }
 
 // alert_rules table has two different types of ids

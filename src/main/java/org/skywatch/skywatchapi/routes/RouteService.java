@@ -1,7 +1,9 @@
 package org.skywatch.skywatchapi.routes;
 
 import org.skywatch.skywatchapi.alerts.AlertRuleRepository;
+import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.routes.dto.CreateRouteRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -20,15 +22,19 @@ public class RouteService {
 
     private final RouteRepository repo;
     private final AlertRuleRepository alertRules;
+    private final LatestPriceCache latestPriceCache;
     private final int defaultDepartureMonthOffset;
 
+    @Autowired
     public RouteService(
             RouteRepository repo,
             AlertRuleRepository alertRules,
+            LatestPriceCache latestPriceCache,
             @Value("${skywatch.pricing.departure-month-offset:1}") int defaultDepartureMonthOffset
     ) {
         this.repo = repo;
         this.alertRules = alertRules;
+        this.latestPriceCache = latestPriceCache;
         this.defaultDepartureMonthOffset = defaultDepartureMonthOffset;
     }
 
@@ -106,9 +112,13 @@ public class RouteService {
 
     @Transactional
     public void delete(UUID routeId) {
-        Route route = loadRoute(routeId);
+        loadRoute(routeId);
         alertRules.deleteByRouteId(routeId);
-        repo.delete(route);
+        repo.deleteById(routeId);
+        repo.flush();
+        if (latestPriceCache != null) {
+            latestPriceCache.evict(routeId);
+        }
     }
 
     private ResolvedTripWatch resolveTripWatch(CreateRouteRequest req) {
