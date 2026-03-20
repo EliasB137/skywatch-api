@@ -234,6 +234,14 @@ public class Route {
     public boolean isRoundTrip() {
         return tripType != null && tripType.isRoundTrip();
     }
+
+    public void pause() {
+        active = false;
+    }
+
+    public void resume() {
+        active = true;
+    }
 }
 
 

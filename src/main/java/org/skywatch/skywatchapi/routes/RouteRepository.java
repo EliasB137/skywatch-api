@@ -3,6 +3,7 @@ package org.skywatch.skywatchapi.routes;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +24,8 @@ public interface RouteRepository extends JpaRepository<Route, UUID> {
             Integer maxStayDays,
             Integer maxTransfers
     );
+
+    List<Route> findByActive(boolean active);
 }
 
 // Optional is used as a protective safety method which prevents a NULLPOINTEREXEPTION

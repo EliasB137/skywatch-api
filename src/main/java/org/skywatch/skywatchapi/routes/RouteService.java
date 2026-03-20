@@ -1,5 +1,6 @@
 package org.skywatch.skywatchapi.routes;
 
+import org.skywatch.skywatchapi.alerts.AlertRuleRepository;
 import org.skywatch.skywatchapi.routes.dto.CreateRouteRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -11,18 +12,23 @@ import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.UUID;
 
 @Service
 public class RouteService {
 
     private final RouteRepository repo;
+    private final AlertRuleRepository alertRules;
     private final int defaultDepartureMonthOffset;
 
     public RouteService(
             RouteRepository repo,
+            AlertRuleRepository alertRules,
             @Value("${skywatch.pricing.departure-month-offset:1}") int defaultDepartureMonthOffset
     ) {
         this.repo = repo;
+        this.alertRules = alertRules;
         this.defaultDepartureMonthOffset = defaultDepartureMonthOffset;
     }
 
@@ -80,8 +86,29 @@ public class RouteService {
     }
 
     @Transactional(readOnly = true)
-    public List<Route> list() {
-        return repo.findAll();
+    public List<Route> list(Boolean active) {
+        return active == null ? repo.findAll() : repo.findByActive(active);
+    }
+
+    @Transactional
+    public Route pause(UUID routeId) {
+        Route route = loadRoute(routeId);
+        route.pause();
+        return repo.save(route);
+    }
+
+    @Transactional
+    public Route resume(UUID routeId) {
+        Route route = loadRoute(routeId);
+        route.resume();
+        return repo.save(route);
+    }
+
+    @Transactional
+    public void delete(UUID routeId) {
+        Route route = loadRoute(routeId);
+        alertRules.deleteByRouteId(routeId);
+        repo.delete(route);
     }
 
     private ResolvedTripWatch resolveTripWatch(CreateRouteRequest req) {
@@ -215,6 +242,11 @@ public class RouteService {
         }
 
         return false;
+    }
+
+    private Route loadRoute(UUID routeId) {
+        return repo.findById(routeId)
+                .orElseThrow(() -> new NoSuchElementException("Route not found"));
     }
 
     private record ResolvedTripWatch(
