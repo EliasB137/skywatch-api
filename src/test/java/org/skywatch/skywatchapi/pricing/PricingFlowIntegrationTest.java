@@ -9,6 +9,7 @@ import org.skywatch.skywatchapi.routes.Route;
 import org.skywatch.skywatchapi.routes.RouteRepository;
 import org.skywatch.skywatchapi.routes.RouteService;
 import org.skywatch.skywatchapi.support.IntegrationTestSupport;
+import org.skywatch.skywatchapi.users.UserService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -29,6 +30,9 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
 
     @org.springframework.beans.factory.annotation.Autowired
     private RouteService routeService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private UserService userService;
 
     @org.springframework.beans.factory.annotation.Autowired
     private PriceSnapshotRepository priceSnapshotRepository;
@@ -99,7 +103,10 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
 
     @Test
     void deletingRouteRemovesDependentAlertsSnapshotsAndOutboxRows() {
-        Route route = routeRepository.save(Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 6)));
+        var testUser = userService.resolveUser("integration-test-key");
+        Route r = Route.create("TLV", "PAR", "ECONOMY", "USD", YearMonth.of(2026, 6));
+        r.setCreatedBy(testUser.getId());
+        Route route = routeRepository.save(r);
         AlertRule rule = alertRuleRepository.save(AlertRule.create(route.getId(), new BigDecimal("250.00"), "USD", 30));
 
         pricingPoller.pollRoute(route);
@@ -111,7 +118,7 @@ class PricingFlowIntegrationTest extends IntegrationTestSupport {
                 .map(event -> event.getId())
                 .orElseThrow();
 
-        routeService.delete(route.getId());
+        routeService.delete(route.getId(), testUser.getId());
 
         assertThat(routeRepository.findById(route.getId())).isEmpty();
         assertThat(priceSnapshotRepository.findTopByRouteIdOrderByObservedAtDesc(route.getId())).isEmpty();

@@ -2,6 +2,14 @@
 
 SkyWatch API is a Spring Boot backend for monitoring flight fares over time.
 
+## Quick Start
+
+1. Step 1: copy .env.example to .env and fill in SKYWATCH_API_KEY and POSTGRES_PASSWORD
+2. Step 2: docker compose up --build -d
+3. Step 3: curl http://localhost:8080/actuator/health to verify it's up
+
+API documentation is available at http://localhost:8080/swagger-ui.html when the app is running.
+
 It is not a booking engine and it does not run a user-triggered live search flow. The product shape is a scheduled monitoring system:
 
 - you register routes to watch
@@ -18,14 +26,17 @@ The project currently includes:
 - Docker Compose for PostgreSQL, Redis, and the API
 - Flyway-managed schema migrations
 - routes API
-- route pause, resume, delete, and active filtering
+- simple API-key user ownership for routes
+- route pagination, pause, resume, delete, and active filtering
 - scheduled price polling
 - one-way and round-trip trip-watch windows
 - PostgreSQL snapshot history
 - Redis latest-price cache
+- latest-price cache eviction when a route is deleted
 - alert rules with cooldowns
 - notification outbox with retries and Micrometer metrics
 - webhook delivery and Resend email delivery
+- OpenAPI and Swagger UI documentation
 - GitHub Actions CI
 - Travelpayouts provider integration
 - Testcontainers integration tests for Postgres and Redis
@@ -138,11 +149,14 @@ Flyway migrations live under `src/main/resources/db/migration`.
 
 Main tables:
 
+- `users`
 - `routes`
 - `price_snapshots`
 - `alert_rules`
 - `alert_events`
 - `notification_outbox`
+
+Routes belong to a user record created automatically from the SHA-256 hash of the `X-API-Key` header on first use. The raw API key is not stored.
 
 The outbox now supports multiple channels per alert event. A single matched alert can fan out to:
 
@@ -157,9 +171,24 @@ The outbox now supports multiple channels per alert event. A single matched aler
 - `GET /routes`
 - `GET /routes?active=true`
 - `GET /routes?active=false`
+- `GET /routes?page=0&size=20`
 - `POST /routes/{routeId}/pause`
 - `POST /routes/{routeId}/resume`
 - `DELETE /routes/{routeId}`
+
+`GET /routes` returns only routes owned by the API key user and uses a paginated response:
+
+```json
+{
+  "content": [],
+  "page": 0,
+  "size": 20,
+  "totalElements": 0,
+  "totalPages": 0
+}
+```
+
+The `page` query parameter defaults to `0`. The `size` query parameter defaults to `20` and is capped at `100`.
 
 Create route request:
 
@@ -228,17 +257,25 @@ Rules:
 If you want an immediate first snapshot after creating a route, call:
 
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/routes/<route-id>/prices/poll" -Method Post
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/routes/<route-id>/prices/poll" `
+  -Method Post `
+  -Headers @{ "X-API-Key" = $env:SKYWATCH_API_KEY }
+# Unix/Mac equivalent
+curl -X POST "http://localhost:8080/routes/<route-id>/prices/poll" \
+  -H "X-API-Key: $SKYWATCH_API_KEY"
 ```
 
 Route lifecycle endpoints let you control existing watches without mutating their trip constraints in place:
 
 - `POST /routes/{routeId}/pause`: keeps the route and its history, but stops scheduled polling for that route
 - `POST /routes/{routeId}/resume`: reactivates a paused route so the scheduler can pick it up again
-- `DELETE /routes/{routeId}`: removes the route, its snapshots, and its alert rules completely
+- `DELETE /routes/{routeId}`: removes the route, its snapshots, its alert rules, and the Redis `latest_price:{routeId}` cache entry
 - `GET /routes?active=true|false`: filters the route list by lifecycle state
 
 Paused routes still exist in PostgreSQL and still show up in history lookups, but the scheduler skips them until they are resumed.
+
+Pause, resume, and delete return `403 Forbidden` when the route belongs to another API key user.
 
 ### Alerts
 
@@ -368,6 +405,29 @@ Set both `WEBHOOK_URL` and the Resend variables. SkyWatch will queue one outbox 
 - Docker Desktop
 - Maven Wrapper
 
+### Authentication
+
+Route-management requests require an `X-API-Key` header. Set `SKYWATCH_API_KEY` in your environment before starting the API.
+
+```powershell
+$env:SKYWATCH_API_KEY = "your-local-dev-key"
+# Unix/Mac equivalent
+export SKYWATCH_API_KEY="your-local-dev-key"
+```
+
+Pass the header with every request:
+
+```powershell
+Invoke-RestMethod `
+  -Uri http://localhost:8080/routes `
+  -Method Get `
+  -Headers @{ "X-API-Key" = $env:SKYWATCH_API_KEY }
+# Unix/Mac equivalent
+curl -H "X-API-Key: $SKYWATCH_API_KEY" "http://localhost:8080/routes"
+```
+
+`/actuator/health`, `/swagger-ui/**`, and `/v3/api-docs/**` are exempt and do not require the header.
+
 ### Start Postgres and Redis
 
 ```powershell
@@ -380,6 +440,10 @@ docker compose up -d postgres redis
 $env:POSTGRES_PASSWORD = "change-me"
 $env:WEBHOOK_URL = "http://localhost:8081/webhooks/skywatch"
 ./mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+# Unix/Mac equivalent
+export POSTGRES_PASSWORD="change-me"
+export WEBHOOK_URL="http://localhost:8081/webhooks/skywatch"
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 ### Run the API with Travelpayouts
@@ -391,6 +455,13 @@ $env:TRAVELPAYOUTS_ENABLED = "true"
 $env:TRAVELPAYOUTS_API_TOKEN = "your-token"
 $env:TRAVELPAYOUTS_MARKET = "us"
 ./mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+# Unix/Mac equivalent
+export POSTGRES_PASSWORD="change-me"
+export WEBHOOK_URL="http://localhost:8081/webhooks/skywatch"
+export TRAVELPAYOUTS_ENABLED="true"
+export TRAVELPAYOUTS_API_TOKEN="your-token"
+export TRAVELPAYOUTS_MARKET="us"
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 ### Run the API with Resend email alerts
@@ -404,6 +475,15 @@ $env:RESEND_FROM_EMAIL = "alerts@your-domain.com"
 $env:RESEND_FROM_NAME = "SkyWatch"
 $env:RESEND_TO_EMAIL = "you@example.com"
 ./mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+# Unix/Mac equivalent
+export POSTGRES_PASSWORD="change-me"
+export WEBHOOK_URL=""
+export RESEND_ENABLED="true"
+export RESEND_API_KEY="your-resend-api-key"
+export RESEND_FROM_EMAIL="alerts@your-domain.com"
+export RESEND_FROM_NAME="SkyWatch"
+export RESEND_TO_EMAIL="you@example.com"
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 ## Docker Compose
@@ -446,6 +526,8 @@ docker compose up --build -d
 
 ```powershell
 Invoke-RestMethod http://localhost:8080/actuator/health
+# Unix/Mac equivalent
+curl http://localhost:8080/actuator/health
 ```
 
 You should see `status: UP` plus `db` and `redis` health details.
@@ -456,10 +538,17 @@ You should see `status: UP` plus `db` and `redis` health details.
 $route = Invoke-RestMethod `
   -Uri http://localhost:8080/routes `
   -Method Post `
+  -Headers @{ "X-API-Key" = $env:SKYWATCH_API_KEY } `
   -ContentType "application/json" `
   -Body '{"origin":"TLV","destination":"PAR","cabinClass":"ECONOMY","currency":"USD","tripType":"ROUND_TRIP","departureMonth":"2026-05","departureDateFrom":"2026-05-18","departureDateTo":"2026-05-20","returnDateFrom":"2026-05-21","returnDateTo":"2026-05-23","minStayDays":4,"maxStayDays":4,"maxTransfers":1}'
 
 $route.id
+# Unix/Mac equivalent
+route_id=$(curl -s -X POST "http://localhost:8080/routes" \
+  -H "X-API-Key: $SKYWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"origin":"TLV","destination":"PAR","cabinClass":"ECONOMY","currency":"USD","tripType":"ROUND_TRIP","departureMonth":"2026-05","departureDateFrom":"2026-05-18","departureDateTo":"2026-05-20","returnDateFrom":"2026-05-21","returnDateTo":"2026-05-23","minStayDays":4,"maxStayDays":4,"maxTransfers":1}' | jq -r '.id')
+echo "$route_id"
 ```
 
 ### 3. Create an alert on that route
@@ -468,8 +557,14 @@ $route.id
 Invoke-RestMethod `
   -Uri "http://localhost:8080/routes/$($route.id)/alerts" `
   -Method Post `
+  -Headers @{ "X-API-Key" = $env:SKYWATCH_API_KEY } `
   -ContentType "application/json" `
   -Body '{"targetPrice":350,"currency":"USD","cooldownMinutes":60}'
+# Unix/Mac equivalent
+curl -X POST "http://localhost:8080/routes/$route_id/alerts" \
+  -H "X-API-Key: $SKYWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"targetPrice":350,"currency":"USD","cooldownMinutes":60}'
 ```
 
 ### 4. Wait for the poller
@@ -478,18 +573,31 @@ The poller runs every 6 hours by default. For local experimentation, you can tem
 
 ```powershell
 $env:SKYWATCH_POLLING_FIXED_DELAY_MS = "60000"
+# Unix/Mac equivalent
+export SKYWATCH_POLLING_FIXED_DELAY_MS="60000"
 ```
 
 If you do not want to wait, trigger a manual poll:
 
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/routes/$($route.id)/prices/poll" -Method Post
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/routes/$($route.id)/prices/poll" `
+  -Method Post `
+  -Headers @{ "X-API-Key" = $env:SKYWATCH_API_KEY }
+# Unix/Mac equivalent
+curl -X POST "http://localhost:8080/routes/$route_id/prices/poll" \
+  -H "X-API-Key: $SKYWATCH_API_KEY"
 ```
 
 ### 5. Check the latest price
 
 ```powershell
-Invoke-RestMethod "http://localhost:8080/routes/$($route.id)/prices/latest"
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/routes/$($route.id)/prices/latest" `
+  -Headers @{ "X-API-Key" = $env:SKYWATCH_API_KEY }
+# Unix/Mac equivalent
+curl "http://localhost:8080/routes/$route_id/prices/latest" \
+  -H "X-API-Key: $SKYWATCH_API_KEY"
 ```
 
 Example shape:
@@ -516,7 +624,12 @@ Example shape:
 ### 6. Check historical snapshots
 
 ```powershell
-Invoke-RestMethod "http://localhost:8080/routes/$($route.id)/prices?limit=10"
+Invoke-RestMethod `
+  -Uri "http://localhost:8080/routes/$($route.id)/prices?limit=10" `
+  -Headers @{ "X-API-Key" = $env:SKYWATCH_API_KEY }
+# Unix/Mac equivalent
+curl "http://localhost:8080/routes/$route_id/prices?limit=10" \
+  -H "X-API-Key: $SKYWATCH_API_KEY"
 ```
 
 Example shape:
@@ -640,8 +753,10 @@ The project is behaving correctly when all of the following are true:
 - creating a route works
 - after polling, `price_snapshots` contains rows for the route
 - Redis contains `latest_price:{routeId}`
+- deleting a route removes its `latest_price:{routeId}` cache entry
 - when an alert threshold is crossed, `alert_events` gets a new row
 - `notification_outbox` moves from `PENDING` to `SENT` for each configured channel
+- Swagger UI opens at `http://localhost:8080/swagger-ui.html`
 
 ## Current Limitations
 
@@ -650,6 +765,8 @@ The project is behaving correctly when all of the following are true:
 - provider-backed offers are cached market fares, not guaranteed checkout quotes
 - round-trip matching depends on provider-backed itineraries that already include both legs; the app does not invent combinations by stitching separate outbound and return fares together
 - Resend email delivery still depends on your API key and a sender address/domain that Resend accepts for your account
+- Notification delivery endpoints (webhook URL, email address) are configured globally via environment variables rather than per-user
+- User authentication uses a simple API key model; production usage would warrant JWT with refresh tokens
 
 ## Recommended Daily Workflow
 

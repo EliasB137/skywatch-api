@@ -52,7 +52,7 @@ public class PricingPoller {
 
     @Scheduled(fixedDelayString = "${skywatch.polling.fixed-delay-ms:60000}")
     public void poll() {
-        List<Route> routes = routeRepo.findAll().stream().filter(Route::isActive).toList();
+        List<Route> routes = routeRepo.findByActive(true);
 
         for (Route route : routes) {
             vexec.submit(() -> pollRoute(route));

@@ -49,7 +49,7 @@ public abstract class IntegrationTestSupport {
 
     @org.junit.jupiter.api.BeforeEach
     void resetState() {
-        jdbc.execute("truncate table notification_outbox, alert_events, alert_rules, price_snapshots, routes restart identity cascade");
+        jdbc.execute("truncate table notification_outbox, alert_events, alert_rules, price_snapshots, routes, users restart identity cascade");
 
         Set<String> keys = redisTemplate.keys("*");
         if (keys != null && !keys.isEmpty()) {

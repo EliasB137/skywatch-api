@@ -12,7 +12,7 @@ import java.time.Instant;
 
 @Entity
 @Table(name ="price_snapshots",
-        indexes = {@Index(name="idx_price_snapshots_route_obeserved",columnList="route_id,obeserved_at")})
+        indexes = {@Index(name="idx_price_snapshots_route_observed", columnList="route_id,observed_at")})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class PriceSnapshot {

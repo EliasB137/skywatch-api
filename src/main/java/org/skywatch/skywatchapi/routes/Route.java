@@ -26,7 +26,7 @@ import java.util.UUID;
                         "departure_date_from", "departure_date_to",
                         "return_date_from", "return_date_to",
                         "min_stay_days", "max_stay_days",
-                        "max_transfers"
+                        "max_transfers", "created_by"
                 }
         )
 )
@@ -82,6 +82,9 @@ public class Route {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Column(name = "created_by")
+    private UUID createdBy;
 
 
     @PrePersist
@@ -233,6 +236,10 @@ public class Route {
 
     public boolean isRoundTrip() {
         return tripType != null && tripType.isRoundTrip();
+    }
+
+    public void setCreatedBy(UUID createdBy) {
+        this.createdBy = createdBy;
     }
 
     public void pause() {
