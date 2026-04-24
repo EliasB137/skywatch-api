@@ -1,6 +1,8 @@
 package org.skywatch.skywatchapi.routes;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -9,8 +11,7 @@ import java.util.UUID;
 
 public interface RouteRepository extends JpaRepository<Route, UUID> {
 
-    // spring will auto generate the query based on the name see bellow
-    Optional<Route> findByOriginAndDestinationAndCabinClassAndCurrencyAndTripTypeAndDepartureDateFromAndDepartureDateToAndReturnDateFromAndReturnDateToAndMinStayDaysAndMaxStayDaysAndMaxTransfers(
+    Optional<Route> findByOriginAndDestinationAndCabinClassAndCurrencyAndTripTypeAndDepartureDateFromAndDepartureDateToAndReturnDateFromAndReturnDateToAndMinStayDaysAndMaxStayDaysAndMaxTransfersAndCreatedBy(
             String origin,
             String destination,
             String cabinClass,
@@ -22,10 +23,15 @@ public interface RouteRepository extends JpaRepository<Route, UUID> {
             LocalDate returnDateTo,
             Integer minStayDays,
             Integer maxStayDays,
-            Integer maxTransfers
+            Integer maxTransfers,
+            UUID createdBy
     );
 
     List<Route> findByActive(boolean active);
+
+    Page<Route> findByCreatedBy(UUID createdBy, Pageable pageable);
+
+    Page<Route> findByActiveAndCreatedBy(boolean active, UUID createdBy, Pageable pageable);
 }
 
 // Optional is used as a protective safety method which prevents a NULLPOINTEREXEPTION

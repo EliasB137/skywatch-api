@@ -5,15 +5,18 @@ import org.skywatch.skywatchapi.pricing.cache.LatestPriceCache;
 import org.skywatch.skywatchapi.routes.dto.CreateRouteRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
-import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
@@ -39,7 +42,7 @@ public class RouteService {
     }
 
     @Transactional
-    public Route create(CreateRouteRequest req) {
+    public Route create(CreateRouteRequest req, UUID userId) {
         String origin = req.origin().toUpperCase();
         String destination = req.destination().toUpperCase();
         String cabin = req.cabinClass().toUpperCase();
@@ -50,39 +53,26 @@ public class RouteService {
             throw new IllegalArgumentException("origin and destination must differ");
         }
 
-        repo.findByOriginAndDestinationAndCabinClassAndCurrencyAndTripTypeAndDepartureDateFromAndDepartureDateToAndReturnDateFromAndReturnDateToAndMinStayDaysAndMaxStayDaysAndMaxTransfers(
-                        origin,
-                        destination,
-                        cabin,
-                        currency,
+        repo.findByOriginAndDestinationAndCabinClassAndCurrencyAndTripTypeAndDepartureDateFromAndDepartureDateToAndReturnDateFromAndReturnDateToAndMinStayDaysAndMaxStayDaysAndMaxTransfersAndCreatedBy(
+                        origin, destination, cabin, currency,
                         tripWatch.tripType(),
-                        tripWatch.departureDateFrom(),
-                        tripWatch.departureDateTo(),
-                        tripWatch.returnDateFrom(),
-                        tripWatch.returnDateTo(),
-                        tripWatch.minStayDays(),
-                        tripWatch.maxStayDays(),
-                        tripWatch.maxTransfers()
+                        tripWatch.departureDateFrom(), tripWatch.departureDateTo(),
+                        tripWatch.returnDateFrom(), tripWatch.returnDateTo(),
+                        tripWatch.minStayDays(), tripWatch.maxStayDays(), tripWatch.maxTransfers(),
+                        userId
                 )
                 .ifPresent(route -> {
                     throw new IllegalStateException("route already exists");
                 });
 
         Route route = Route.create(
-                origin,
-                destination,
-                cabin,
-                currency,
-                tripWatch.tripType(),
-                tripWatch.departureMonth(),
-                tripWatch.departureDateFrom(),
-                tripWatch.departureDateTo(),
-                tripWatch.returnDateFrom(),
-                tripWatch.returnDateTo(),
-                tripWatch.minStayDays(),
-                tripWatch.maxStayDays(),
-                tripWatch.maxTransfers()
+                origin, destination, cabin, currency,
+                tripWatch.tripType(), tripWatch.departureMonth(),
+                tripWatch.departureDateFrom(), tripWatch.departureDateTo(),
+                tripWatch.returnDateFrom(), tripWatch.returnDateTo(),
+                tripWatch.minStayDays(), tripWatch.maxStayDays(), tripWatch.maxTransfers()
         );
+        route.setCreatedBy(userId);
 
         try {
             return repo.save(route);
@@ -92,32 +82,51 @@ public class RouteService {
     }
 
     @Transactional(readOnly = true)
-    public List<Route> list(Boolean active) {
-        return active == null ? repo.findAll() : repo.findByActive(active);
+    public Page<Route> list(Boolean active, UUID userId, Pageable pageable) {
+        return active == null
+                ? repo.findByCreatedBy(userId, pageable)
+                : repo.findByActiveAndCreatedBy(active, userId, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Route getOwnedRoute(UUID routeId, UUID userId) {
+        Route route = loadRoute(routeId);
+        checkOwnership(route, userId);
+        return route;
     }
 
     @Transactional
-    public Route pause(UUID routeId) {
+    public Route pause(UUID routeId, UUID userId) {
         Route route = loadRoute(routeId);
+        checkOwnership(route, userId);
         route.pause();
         return repo.save(route);
     }
 
     @Transactional
-    public Route resume(UUID routeId) {
+    public Route resume(UUID routeId, UUID userId) {
         Route route = loadRoute(routeId);
+        checkOwnership(route, userId);
         route.resume();
         return repo.save(route);
     }
 
     @Transactional
-    public void delete(UUID routeId) {
-        loadRoute(routeId);
+    public void delete(UUID routeId, UUID userId) {
+        Route route = loadRoute(routeId);
+        checkOwnership(route, userId);
         alertRules.deleteByRouteId(routeId);
         repo.deleteById(routeId);
         repo.flush();
         if (latestPriceCache != null) {
+            // LatestPriceCache.evict deletes the Redis key latest_price:{routeId}.
             latestPriceCache.evict(routeId);
+        }
+    }
+
+    private void checkOwnership(Route route, UUID userId) {
+        if (!userId.equals(route.getCreatedBy())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
         }
     }
 
@@ -150,14 +159,9 @@ public class RouteService {
             }
 
             return new ResolvedTripWatch(
-                    tripType,
-                    departureMonth,
-                    departureDateFrom,
-                    departureDateTo,
-                    null,
-                    null,
-                    null,
-                    null,
+                    tripType, departureMonth,
+                    departureDateFrom, departureDateTo,
+                    null, null, null, null,
                     req.maxTransfers()
             );
         }
@@ -177,7 +181,7 @@ public class RouteService {
         if ((minStayDays == null) != (maxStayDays == null)) {
             throw new IllegalArgumentException("minStayDays and maxStayDays must be provided together");
         }
-        if (minStayDays != null && minStayDays > maxStayDays) {
+        if (minStayDays != null && minStayDays.compareTo(maxStayDays) > 0) {
             throw new IllegalArgumentException("minStayDays must be less than or equal to maxStayDays");
         }
         if (!hasValidTripCombination(departureDateFrom, departureDateTo, req.returnDateFrom(), req.returnDateTo(), minStayDays, maxStayDays)) {
@@ -185,14 +189,10 @@ public class RouteService {
         }
 
         return new ResolvedTripWatch(
-                tripType,
-                departureMonth,
-                departureDateFrom,
-                departureDateTo,
-                req.returnDateFrom(),
-                req.returnDateTo(),
-                minStayDays,
-                maxStayDays,
+                tripType, departureMonth,
+                departureDateFrom, departureDateTo,
+                req.returnDateFrom(), req.returnDateTo(),
+                minStayDays, maxStayDays,
                 req.maxTransfers()
         );
     }
