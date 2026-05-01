@@ -18,6 +18,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -115,31 +116,51 @@ public class TravelpayoutsDataClient {
     }
 
     private List<QueryWindow> oneWayWindows(PriceProvider.PriceRequest request) {
-        return request.departureMonths().stream()
-                .map(month -> new QueryWindow(month, null, true))
+        return queryPeriods(request.departureDateFrom(), request.departureDateTo()).stream()
+                .map(period -> new QueryWindow(period.value(), null, true))
                 .toList();
     }
 
     private List<QueryWindow> roundTripWindows(PriceProvider.PriceRequest request) {
         ArrayList<QueryWindow> windows = new ArrayList<>();
 
-        for (YearMonth departureMonth : request.departureMonths()) {
-            for (YearMonth returnMonth : request.returnMonths()) {
-                if (returnMonth.isBefore(departureMonth)) {
+        for (QueryPeriod departurePeriod : queryPeriods(request.departureDateFrom(), request.departureDateTo())) {
+            for (QueryPeriod returnPeriod : queryPeriods(request.returnDateFrom(), request.returnDateTo())) {
+                if (returnPeriod.end().isBefore(departurePeriod.start())) {
                     continue;
                 }
-                windows.add(new QueryWindow(departureMonth, returnMonth, false));
+                windows.add(new QueryWindow(departurePeriod.value(), returnPeriod.value(), false));
             }
         }
 
         return List.copyOf(windows);
     }
 
+    private List<QueryPeriod> queryPeriods(LocalDate from, LocalDate to) {
+        if (from.equals(to)) {
+            return List.of(new QueryPeriod(from.toString(), from, to));
+        }
+
+        return enumerateMonths(from, to).stream()
+                .map(month -> new QueryPeriod(month.toString(), month.atDay(1), month.atEndOfMonth()))
+                .toList();
+    }
+
+    private List<YearMonth> enumerateMonths(LocalDate from, LocalDate to) {
+        YearMonth start = YearMonth.from(from);
+        YearMonth end = YearMonth.from(to);
+        ArrayList<YearMonth> months = new ArrayList<>();
+        for (YearMonth current = start; !current.isAfter(end); current = current.plusMonths(1)) {
+            months.add(current);
+        }
+        return List.copyOf(months);
+    }
+
     private QueryResult executeRequest(PriceProvider.PriceRequest request, QueryWindow queryWindow) {
         String rawJson = executeRequest(
                 request,
-                queryWindow.departureMonth(),
-                queryWindow.returnMonth(),
+                queryWindow.departureAt(),
+                queryWindow.returnAt(),
                 queryWindow.oneWay()
         );
         TravelpayoutsPricesForDatesResponse response = parseResponse(rawJson);
@@ -166,8 +187,8 @@ public class TravelpayoutsDataClient {
 
     private String executeRequest(
             PriceProvider.PriceRequest request,
-            YearMonth departureMonth,
-            YearMonth returnMonth,
+            String departureAt,
+            String returnAt,
             boolean oneWay
     ) {
         try {
@@ -176,7 +197,7 @@ public class TravelpayoutsDataClient {
                         var builder = uriBuilder.path(PRICES_FOR_DATES_PATH)
                                 .queryParam("origin", request.origin())
                                 .queryParam("destination", request.destination())
-                                .queryParam("departure_at", departureMonth)
+                                .queryParam("departure_at", departureAt)
                                 .queryParam("one_way", oneWay)
                                 .queryParam("sorting", "price")
                                 .queryParam("currency", request.currency().toLowerCase(Locale.ROOT))
@@ -185,8 +206,8 @@ public class TravelpayoutsDataClient {
                                 .queryParam("trip_class", tripClass(request.cabinClass()))
                                 .queryParam("token", properties.getToken());
 
-                        if (returnMonth != null) {
-                            builder.queryParam("return_at", returnMonth);
+                        if (returnAt != null) {
+                            builder.queryParam("return_at", returnAt);
                         }
 
                         if (request.maxTransfers() != null && request.maxTransfers() == 0) {
@@ -355,7 +376,8 @@ public class TravelpayoutsDataClient {
 
     private static int tripClass(String cabinClass) {
         return switch (cabinClass.toUpperCase(Locale.ROOT)) {
-            case "BUSINESS", "FIRST" -> 1;
+            case "BUSINESS" -> 1;
+            case "FIRST" -> 2;
             default -> 0;
         };
     }
@@ -371,7 +393,10 @@ public class TravelpayoutsDataClient {
         return payload.returnDuration();
     }
 
-    private record QueryWindow(YearMonth departureMonth, YearMonth returnMonth, boolean oneWay) {
+    private record QueryPeriod(String value, LocalDate start, LocalDate end) {
+    }
+
+    private record QueryWindow(String departureAt, String returnAt, boolean oneWay) {
     }
 
     private record QueryResult(String currency, List<TravelpayoutsPriceOfferPayload> payloads) {

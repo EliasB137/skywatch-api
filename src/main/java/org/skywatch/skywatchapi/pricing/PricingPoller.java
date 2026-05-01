@@ -55,7 +55,13 @@ public class PricingPoller {
         List<Route> routes = routeRepo.findByActive(true);
 
         for (Route route : routes) {
-            vexec.submit(() -> pollRoute(route));
+            vexec.submit(() -> {
+                try {
+                    pollRoute(route);
+                } catch (Exception ex) {
+                    log.error("Polling failed for routeId={}", route.getId(), ex);
+                }
+            });
         }
     }
 

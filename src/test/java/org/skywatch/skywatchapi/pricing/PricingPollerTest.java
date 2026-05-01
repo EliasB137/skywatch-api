@@ -12,6 +12,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -214,5 +215,30 @@ class PricingPollerTest {
         verify(snapshotRepository, never()).save(any());
         verify(alertEngine, never()).evaluate(any(), any(), any());
         verify(cache, never()).put(any(), any(), any());
+    }
+
+    @Test
+    void pollDoesNotThrowWhenProviderFailsForOneRoute() throws Exception {
+        RouteRepository routeRepository = mock(RouteRepository.class);
+        PriceSnapshotRepository snapshotRepository = mock(PriceSnapshotRepository.class);
+        PriceProvider provider = mock(PriceProvider.class);
+        LatestPriceCache cache = mock(LatestPriceCache.class);
+        AlertEngine alertEngine = mock(AlertEngine.class);
+
+        PricingPoller poller = new PricingPoller(routeRepository, snapshotRepository, provider, cache, alertEngine, JSON_MAPPER, 300);
+
+        Route route = Route.create("TLV", "LON", "ECONOMY", "USD", YearMonth.of(2026, 4));
+        ReflectionTestUtils.setField(route, "id", UUID.randomUUID());
+
+        when(routeRepository.findByActive(true)).thenReturn(List.of(route));
+        when(provider.fetchMarketSnapshot(any())).thenThrow(new RuntimeException("provider unavailable"));
+
+        // poll() must not throw; exception is caught inside the virtual-thread lambda
+        poller.poll();
+
+        // give virtual threads a moment to complete
+        Thread.sleep(200);
+
+        verify(snapshotRepository, never()).save(any());
     }
 }
