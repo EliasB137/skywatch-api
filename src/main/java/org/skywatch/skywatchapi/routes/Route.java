@@ -201,7 +201,7 @@ public class Route {
             return false;
         }
 
-        return !tripType.isRoundTrip() || (returnTransfers != null && returnTransfers <= maxTransfers);
+        return !tripType.isRoundTrip() || (returnTransfers == null || returnTransfers <= maxTransfers);
     }
 
     public boolean matchesReturnDate(LocalDate returnDate) {

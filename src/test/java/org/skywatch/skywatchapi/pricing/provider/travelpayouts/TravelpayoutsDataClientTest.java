@@ -76,6 +76,22 @@ class TravelpayoutsDataClientTest {
     }
 
     @Test
+    void fetchMarketSnapshotUsesExactDepartureDateForExactOneWayWatch() {
+        TestFixture fixture = newFixture(enabledProperties());
+
+        fixture.server.expect(requestTo(startsWith("https://api.travelpayouts.com/aviasales/v3/prices_for_dates")))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(queryParam("departure_at", "2026-04-24"))
+                .andExpect(queryParam("one_way", "true"))
+                .andRespond(withSuccess(ONE_WAY_RESPONSE, MediaType.APPLICATION_JSON));
+
+        TravelpayoutsMarketSnapshot snapshot = fixture.client.fetchMarketSnapshot(exactOneWayRequest());
+
+        fixture.server.verify();
+        assertThat(snapshot.offers()).hasSize(2);
+    }
+
+    @Test
     void fetchMarketSnapshotBuildsRoundTripQueryAndPreservesReturnFields() {
         TestFixture fixture = newFixture(enabledProperties());
 
@@ -99,6 +115,24 @@ class TravelpayoutsDataClientTest {
     }
 
     @Test
+    void fetchMarketSnapshotUsesExactDatesForExactRoundTripWatch() {
+        TestFixture fixture = newFixture(enabledProperties());
+
+        fixture.server.expect(requestTo(startsWith("https://api.travelpayouts.com/aviasales/v3/prices_for_dates")))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(queryParam("departure_at", "2026-04-12"))
+                .andExpect(queryParam("return_at", "2026-04-14"))
+                .andExpect(queryParam("one_way", "false"))
+                .andRespond(withSuccess(ROUND_TRIP_RESPONSE, MediaType.APPLICATION_JSON));
+
+        TravelpayoutsMarketSnapshot snapshot = fixture.client.fetchMarketSnapshot(exactRoundTripRequest());
+
+        fixture.server.verify();
+        assertThat(snapshot.offers()).hasSize(1);
+        assertThat(snapshot.offers().getFirst().returnDate()).isNotNull();
+    }
+
+    @Test
     void fetchMarketSnapshotRejectsMalformedResponses() {
         TestFixture fixture = newFixture(enabledProperties());
 
@@ -108,6 +142,33 @@ class TravelpayoutsDataClientTest {
         assertThatThrownBy(() -> fixture.client.fetchMarketSnapshot(oneWayRequest()))
                 .isInstanceOf(TravelpayoutsResponseException.class)
                 .hasMessageContaining("data");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "ECONOMY, 0",
+            "economy, 0",
+            "BUSINESS, 1",
+            "FIRST, 2"
+    })
+    void fetchMarketSnapshotSendsCabinClassAsTripClassCode(String cabinClass, String expectedTripClass) {
+        TestFixture fixture = newFixture(enabledProperties());
+
+        fixture.server.expect(requestTo(startsWith("https://api.travelpayouts.com/aviasales/v3/prices_for_dates")))
+                .andExpect(queryParam("trip_class", expectedTripClass))
+                .andRespond(withSuccess(ONE_WAY_RESPONSE, MediaType.APPLICATION_JSON));
+
+        fixture.client.fetchMarketSnapshot(new PriceProvider.PriceRequest(
+                java.util.UUID.randomUUID(),
+                "TLV", "LON",
+                cabinClass, "USD",
+                RouteTripType.ONE_WAY,
+                java.time.YearMonth.of(2026, 4),
+                LocalDate.of(2026, 4, 10), LocalDate.of(2026, 4, 20),
+                null, null, null, null, null
+        ));
+
+        fixture.server.verify();
     }
 
     @ParameterizedTest
@@ -167,6 +228,25 @@ class TravelpayoutsDataClientTest {
         );
     }
 
+    private static PriceProvider.PriceRequest exactOneWayRequest() {
+        return new PriceProvider.PriceRequest(
+                UUID.randomUUID(),
+                "TLV",
+                "LON",
+                "ECONOMY",
+                "USD",
+                RouteTripType.ONE_WAY,
+                YearMonth.of(2026, 4),
+                LocalDate.of(2026, 4, 24),
+                LocalDate.of(2026, 4, 24),
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
     private static PriceProvider.PriceRequest roundTripRequest() {
         return new PriceProvider.PriceRequest(
                 UUID.randomUUID(),
@@ -182,6 +262,25 @@ class TravelpayoutsDataClientTest {
                 LocalDate.of(2026, 4, 17),
                 3,
                 4,
+                1
+        );
+    }
+
+    private static PriceProvider.PriceRequest exactRoundTripRequest() {
+        return new PriceProvider.PriceRequest(
+                UUID.randomUUID(),
+                "TLV",
+                "PAR",
+                "ECONOMY",
+                "USD",
+                RouteTripType.ROUND_TRIP,
+                YearMonth.of(2026, 4),
+                LocalDate.of(2026, 4, 12),
+                LocalDate.of(2026, 4, 12),
+                LocalDate.of(2026, 4, 14),
+                LocalDate.of(2026, 4, 14),
+                3,
+                3,
                 1
         );
     }

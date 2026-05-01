@@ -1,5 +1,13 @@
-# We use a lightweight JRE (Java Runtime Environment) image
-# We don't need the full Maven image because the JAR is already built
+FROM eclipse-temurin:21-jdk-jammy AS build
+
+WORKDIR /workspace
+
+COPY .mvn .mvn
+COPY mvnw pom.xml ./
+COPY src src
+
+RUN chmod +x mvnw && ./mvnw -DskipTests package
+
 FROM eclipse-temurin:21-jre-jammy
 
 WORKDIR /app
@@ -12,9 +20,7 @@ RUN useradd -r -u 10001 appuser && \
 # Switch to the non-root user
 USER appuser
 
-# Copy the JAR file that was created by GitHub Actions in the previous step
-# The path matches the 'target' folder created by Maven
-COPY target/*.jar app.jar
+COPY --from=build /workspace/target/*.jar app.jar
 
 EXPOSE 8080
 

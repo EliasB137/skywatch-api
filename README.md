@@ -61,16 +61,27 @@ flowchart LR
     U --> AC["AlertController"]
     U --> PC["PriceController"]
 
+    RC --> US["UserService"]
+    AC --> US
+    PC --> US
+    US --> UT["users table"]
+
     RC --> RS["RouteService"]
     RS --> R["routes table"]
-    AC --> AR["alert_rules table"]
+    AC --> AS["AlertService"]
+    AS --> RS
+    AS --> AR["alert_rules table"]
 
     PC --> PP["PricingPoller (manual poll)"]
+    PC --> REDIS["LatestPriceCache (Redis)"]
+    PC --> PS["price_snapshots table"]
+    PC --> RS
     S["Scheduler"] --> PP
+    PP --> R
     PP --> PR["PriceProvider"]
     PR --> SRC["StubPriceProvider or TravelpayoutsPriceProvider"]
-    PP --> PS["price_snapshots table"]
-    PP --> REDIS["LatestPriceCache (Redis)"]
+    PP --> PS
+    PP --> REDIS
     PP --> AE["AlertEngine"]
 
     AE --> EV["alert_events table"]
@@ -86,8 +97,11 @@ flowchart LR
 This is the high-level component map:
 
 - controllers accept route, alert, and price requests
+- `UserService` resolves the `X-API-Key` header into a user record for ownership checks
 - `RouteService` owns trip-watch creation and lifecycle state
+- `AlertService` creates alert rules after verifying the route belongs to the current user
 - `PricingPoller` can run either from the scheduler or from `POST /routes/{routeId}/prices/poll`
+- `PriceController` also reads latest prices from Redis and falls back to PostgreSQL snapshot history
 - only active routes are polled
 - matched alerts are written to the outbox, then delivered by channel-specific senders
 
@@ -96,9 +110,11 @@ This is the high-level component map:
 ```mermaid
 sequenceDiagram
     participant User
+    participant Security as ApiKeyFilter/UserService
     participant Scheduler
     participant Routes as RouteController/RouteService
-    participant Alerts as AlertController
+    participant Alerts as AlertController/AlertService
+    participant Prices as PriceController
     participant Poller as PricingPoller
     participant Provider as PriceProvider
     participant DB as PostgreSQL
@@ -108,13 +124,20 @@ sequenceDiagram
     participant Email as ResendEmailSender
     participant Webhook as WebhookSender
 
+    User->>Security: send request with X-API-Key
+    Security->>DB: find or create user by API-key hash
+
     User->>Routes: POST /routes
-    Routes->>DB: save route watch
+    Routes->>DB: save route watch with created_by user id
+
     User->>Alerts: POST /routes/{routeId}/alerts
+    Alerts->>Routes: verify route ownership
     Alerts->>DB: save alert rule
 
     alt manual poll
-        User->>Poller: POST /routes/{routeId}/prices/poll
+        User->>Prices: POST /routes/{routeId}/prices/poll
+        Prices->>Routes: verify route ownership
+        Prices->>Poller: poll owned route
     else scheduled poll
         Scheduler->>Poller: fixed-delay poll tick
         Poller->>DB: load active routes
@@ -122,17 +145,24 @@ sequenceDiagram
 
     Poller->>Provider: fetch market snapshot
     Provider-->>Poller: provider offers
+    Poller->>Poller: filter offers by route constraints
     Poller->>DB: save price snapshot
     Poller->>Cache: update latest_price:{routeId}
     Poller->>Engine: evaluate matching alerts
+    Engine->>DB: load active alert rules
     Engine->>DB: save alert_events
     Engine->>DB: enqueue notification_outbox rows
 
     Outbox->>DB: claim pending deliveries
-    Outbox->>Email: send email if enabled
-    Outbox->>Webhook: send webhook if configured
-    Email-->>Outbox: SENT or retry
-    Webhook-->>Outbox: SENT or retry
+    alt email channel enabled
+        Outbox->>Email: send email
+        Email-->>Outbox: success or failure
+    end
+    alt webhook channel configured
+        Outbox->>Webhook: send webhook
+        Webhook-->>Outbox: success or failure
+    end
+    Outbox->>DB: mark SENT, retry later, or DEAD
 ```
 
 ## Main Components
@@ -244,6 +274,12 @@ For a round-trip watch, SkyWatch only keeps provider-backed itineraries that sat
 - stay length is within `minStayDays..maxStayDays`
 - transfers are within `maxTransfers`
 
+Provider queries are optimized for the route shape:
+
+- exact one-way watches send an exact `departure_at=YYYY-MM-DD` query to Travelpayouts
+- exact round-trip watches send exact `departure_at=YYYY-MM-DD` and `return_at=YYYY-MM-DD` queries to Travelpayouts
+- flexible date windows use month-level provider queries and then apply exact filtering locally
+
 Rules:
 
 - `departureMonth` is optional. If you omit it, the API infers it from `departureDateFrom` or `departureDateTo`, or defaults to the configured month offset if no departure dates are provided.
@@ -354,10 +390,12 @@ This uses the Travelpayouts Data API through the Travelpayouts provider package.
 - enable it with `TRAVELPAYOUTS_ENABLED=true`
 - provide `TRAVELPAYOUTS_API_TOKEN`
 - optionally provide `TRAVELPAYOUTS_MARKET`
+- exact-date watches use exact provider date parameters
+- flexible windows use monthly provider snapshots and local route-constraint filtering
 
 Use this when:
 
-- you want real provider-backed monthly market snapshots
+- you want real provider-backed fare snapshots
 - you want to validate the integration end to end
 
 Important: even in Travelpayouts mode, the app is still a scheduled fare-monitoring backend. It is not a live booking/search UI.
@@ -488,7 +526,14 @@ export RESEND_TO_EMAIL="you@example.com"
 
 ## Docker Compose
 
-The `api` service now passes Travelpayouts configuration through to the container.
+The `api` service passes Travelpayouts and notification configuration through to the container.
+
+The Dockerfile uses a multi-stage build:
+
+- the build stage uses the Maven wrapper to compile the Spring Boot JAR inside Docker
+- the runtime stage copies that JAR into a smaller Java runtime image
+
+Because of this, `docker compose up --build -d` does not require a prebuilt local `target/*.jar`.
 
 ### Example `.env`
 
@@ -764,6 +809,7 @@ The project is behaving correctly when all of the following are true:
 - Travelpayouts is integrated but not the default mode
 - provider-backed offers are cached market fares, not guaranteed checkout quotes
 - round-trip matching depends on provider-backed itineraries that already include both legs; the app does not invent combinations by stitching separate outbound and return fares together
+- flexible date windows still depend on the candidate offers returned by the provider's monthly snapshot queries
 - Resend email delivery still depends on your API key and a sender address/domain that Resend accepts for your account
 - Notification delivery endpoints (webhook URL, email address) are configured globally via environment variables rather than per-user
 - User authentication uses a simple API key model; production usage would warrant JWT with refresh tokens
